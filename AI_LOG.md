@@ -39,3 +39,16 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   under "What I Would Do Next."
 - **How I decide what to handle:** Does it change what the operator sees or
   what they'd do? If not, I leave it out on purpose.
+
+## Dec 3: Finishing the design (Claude)
+- **What I did:** Went through every design decision with Claude, then wrote
+  up the command statuses, the processing steps, the output format, and the
+  test list.
+- **What I caught:** Keeping "is the site following the command right now?"
+  separate from the status was explained in the doc but missing from the
+  decisions table. I added it as D13, since it's a real choice with a
+  reasonable alternative (folding it into the status).
+- **What I picked:** Claude suggested a few names for that live answer. I
+  went with `compliance` because it's the term power operations teams use.
+- **How I'll check:** Verify the expected output by hand against the sample
+  data before writing code.
