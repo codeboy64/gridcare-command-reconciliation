@@ -66,3 +66,16 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   steps.
 - **How I checked:** Confirmed the enums print as plain strings in JSON
   and that an unknown status raises an error.
+
+## Dec 4: Loader review (Claude)
+- **What I did:** Asked Claude to review its own first draft of `loader.py`
+  before moving on.
+- **What I fixed:** The draft checked each message but not the file as a
+  whole. A missing `site` or broken JSON crashed with a raw traceback. I
+  added a clear error for those cases. Two optional fields (`command_ref`,
+  `replaces_idempotency_key`) were only checked for being present, not for
+  being text, so bad values could slip through to the core logic. Now they're
+  checked like everything else.
+- **How I checked:** Tried a missing file, invalid JSON, a missing `site`, a
+  missing `as_of`, and wrong types in the optional fields. Each gives a clear
+  message, and the sample data still loads the same.
