@@ -79,3 +79,25 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
 - **How I checked:** Tried a missing file, invalid JSON, a missing `site`, a
   missing `as_of`, and wrong types in the optional fields. Each gives a clear
   message, and the sample data still loads the same.
+
+## Dec 4: Core logic and output (Claude)
+- **What I did:** Had Claude write the first draft of `reconcile.py`,
+  `output.py`, and the command line, following the steps in DESIGN.md.
+- **What I reviewed and kept:** Claude added three things that weren't in
+  the design. I checked each one and kept them:
+  - Compliance is `unknown` if the latest reading was taken before the
+    active command was applied. Otherwise a reading from the old command
+    would be judged against the new target.
+  - A `replacement_pending` field, so "v2 waiting to take over" (D5) shows
+    up in the output instead of only being described.
+  - ctl-012 turns out to be caught by the forward-only rule, not the
+    "already replaced" rule. It happened at 14:07, before v2 took over, so
+    v1 was simply already applied. The result is the same, but the reason
+    is more accurate than what I first wrote for D11.
+- **What I changed:** The draft built the timeline as a list of 4-part
+  tuples sorted by `item[:3]`. It worked, but it was hard to read. I had it
+  rewritten as a small `_when()` sort function so I can explain it line by
+  line.
+- **How I checked:** Ran the tool at 14:18:30, 14:15:20, and 14:31 and
+  checked each result against the design. Shuffled the input order 20 ways
+  and got the same statuses and histories every time.
