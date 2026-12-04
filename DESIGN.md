@@ -372,4 +372,38 @@ Expected output for the sample data at 14:18:30:
 
 ## 10. Tests
 
-_TODO: one test for each tricky case in the sample data, plus the shuffle and duplicate tests._
+One test for each trap in the sample data, plus tests for the rules and two
+big-picture checks. Each test is a few lines.
+
+### Traps in the sample data
+1. **Duplicate command:** req-002 is skipped, and there's only one v1 (D7).
+2. **Duplicate event:** the second ctl-007 is skipped.
+3. **Duplicate reading:** the second tm-002 is skipped.
+4. **Disconnect before accepting:** v1 stays `picked_up` until it's accepted
+   after the reconnect (D8).
+5. **Repeat pickup:** ctl-005 goes into the history and doesn't change the
+   status.
+6. **Replacement:** v1 becomes `replaced` when v2 is applied, not before. At
+   14:15:20 (v2 accepted but not applied), v1 is still active (D5).
+7. **Late message for a replaced command:** ctl-012 doesn't bring v1 back
+   (D11).
+8. **Reading taken before "applied":** tm-003 doesn't confirm v1.
+9. **Very late old reading:** tm-005 doesn't become the latest reading (D6).
+
+### Rules, with small made-up inputs
+10. **Conflicting duplicate:** same key, different target. The first is kept
+    and a warning is added (D7).
+11. **Over the limit after confirming:** status stays `confirmed`, compliance
+    is `not_compliant` (D13).
+12. **Over the limit within 2 minutes of "applied":** compliance is
+    `ramping_down` (D3).
+13. **Old reading:** more than 5 minutes old, compliance is `unknown` (D4).
+14. **After expiry:** at 14:31, commands are `expired` and there's no active
+    command (D10).
+15. **Broken message:** a missing field is rejected with a reason, and the
+    tool doesn't crash (D9).
+
+### Big-picture checks
+16. **Shuffle test:** shuffling the input order gives the same output.
+17. **Full sample:** the output for `sample_scenario.json` matches the
+    expected output in section 9.
