@@ -272,7 +272,103 @@ The order the tool does things in. Every step comes from a decision above.
 
 ## 9. Output format
 
-_TODO: what the JSON looks like._
+The tool prints one JSON object. Every message from the input shows up
+somewhere: in a command's history, in the readings list, or in the skipped
+or rejected list. Nothing disappears silently (D11).
+
+| Part | What the operator gets from it |
+|---|---|
+| `settings` | Which numbers were used (buffer, slow-down window, "too old" limit), so the result can be checked |
+| `active_command` | What the limit is right now, its status, and whether the site is following it. The part to look at first |
+| `controller` | Whether the controller is online, and when it connected or dropped out |
+| `commands` | Each command's status and step-by-step history, with the message behind every step |
+| `readings` | Every meter reading, sorted by when it was taken, with a note on how it was used |
+| `skipped` | Duplicates, with the reason |
+| `rejected` | Messages that failed the check in D9, with the reason |
+| `warnings` | Anything odd, such as a conflicting duplicate command |
+
+Expected output for the sample data at 14:18:30:
+
+```json
+{
+  "site_id": "dc-rwc-01",
+  "as_of": "2026-08-12T14:18:30Z",
+  "settings": {
+    "tolerance_percent": 1,
+    "ramp_down_seconds": 120,
+    "max_reading_age_seconds": 300
+  },
+  "active_command": {
+    "command_id": "power-event-204:dc-rwc-01:v2",
+    "target_max_power_kw": 7500,
+    "effective_at": "2026-08-12T14:15:00Z",
+    "expires_at": "2026-08-12T14:30:00Z",
+    "status": "confirmed",
+    "compliance": "compliant",
+    "compliance_reason": "7,520 kW is within 1% of the 7,500 kW target",
+    "latest_reading": {
+      "measurement_id": "tm-004",
+      "observed_at": "2026-08-12T14:16:00Z",
+      "power_kw": 7520,
+      "age_seconds": 150
+    }
+  },
+  "controller": {
+    "controller_id": "ctrl-rwc-01",
+    "online": true,
+    "history": [
+      { "at": "2026-08-12T13:58:00Z", "event": "connected", "source": "ctl-001" },
+      { "at": "2026-08-12T14:04:45Z", "event": "disconnected", "source": "ctl-003" },
+      { "at": "2026-08-12T14:06:00Z", "event": "connected", "source": "ctl-004" }
+    ]
+  },
+  "commands": [
+    {
+      "command_id": "power-event-204:dc-rwc-01:v1",
+      "target_max_power_kw": 8000,
+      "status": "replaced",
+      "replaced_by": "power-event-204:dc-rwc-01:v2",
+      "history": [
+        { "at": "2026-08-12T14:00:00Z", "status": "received", "source": "req-001" },
+        { "at": "2026-08-12T14:04:30Z", "status": "picked_up", "source": "ctl-002" },
+        { "at": "2026-08-12T14:06:05Z", "note": "picked up again after reconnect, no change", "source": "ctl-005" },
+        { "at": "2026-08-12T14:06:10Z", "status": "accepted", "source": "ctl-006" },
+        { "at": "2026-08-12T14:06:40Z", "status": "applied", "source": "ctl-007" },
+        { "at": "2026-08-12T14:07:00Z", "status": "confirmed", "source": "tm-002", "note": "8,050 kW" },
+        { "at": "2026-08-12T14:07:00Z", "note": "applied again, arrived 9 min late, no change", "source": "ctl-012" },
+        { "at": "2026-08-12T14:15:35Z", "status": "replaced", "source": "ctl-011" }
+      ]
+    },
+    {
+      "command_id": "power-event-204:dc-rwc-01:v2",
+      "target_max_power_kw": 7500,
+      "status": "confirmed",
+      "replaces": "power-event-204:dc-rwc-01:v1",
+      "history": [
+        { "at": "2026-08-12T14:12:00Z", "status": "received", "source": "req-003" },
+        { "at": "2026-08-12T14:15:05Z", "status": "picked_up", "source": "ctl-009" },
+        { "at": "2026-08-12T14:15:10Z", "status": "accepted", "source": "ctl-010" },
+        { "at": "2026-08-12T14:15:35Z", "status": "applied", "source": "ctl-011" },
+        { "at": "2026-08-12T14:16:00Z", "status": "confirmed", "source": "tm-004", "note": "7,520 kW" }
+      ]
+    }
+  ],
+  "readings": [
+    { "measurement_id": "tm-001", "observed_at": "2026-08-12T13:59:00Z", "power_kw": 10020, "note": "before any command" },
+    { "measurement_id": "tm-005", "observed_at": "2026-08-12T14:01:00Z", "power_kw": 9990, "note": "arrived 17 min late, older than the latest reading" },
+    { "measurement_id": "tm-003", "observed_at": "2026-08-12T14:05:30Z", "power_kw": 9100, "note": "taken before v1 was applied" },
+    { "measurement_id": "tm-002", "observed_at": "2026-08-12T14:07:00Z", "power_kw": 8050, "note": "confirmed v1" },
+    { "measurement_id": "tm-004", "observed_at": "2026-08-12T14:16:00Z", "power_kw": 7520, "note": "confirmed v2, latest reading" }
+  ],
+  "skipped": [
+    { "source": "req-002", "reason": "duplicate of req-001 (same key, same content)" },
+    { "source": "ctl-007", "reason": "duplicate event ID (second copy, received 14:06:45)" },
+    { "source": "tm-002", "reason": "duplicate measurement ID (second copy, received 14:07:05)" }
+  ],
+  "rejected": [],
+  "warnings": []
+}
+```
 
 ## 10. Tests
 
