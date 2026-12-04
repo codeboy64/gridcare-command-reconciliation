@@ -18,13 +18,51 @@ The full design, including every decision and why, is in
 
 ## Setup
 
-Needs Python 3.11 or newer. No libraries besides pytest (for the tests).
+### 1. Install Python 3.11 or newer
+
+Check what you have:
+
+```bash
+python3 --version
+```
+
+If it's older than 3.11, or not found, install a newer one:
+
+- **Mac:** `brew install python@3.12` (with [Homebrew](https://brew.sh)), or
+  the installer from [python.org](https://www.python.org/downloads/)
+- **Windows:** the installer from
+  [python.org](https://www.python.org/downloads/). Tick "Add python.exe to
+  PATH" during install, and use `python` instead of `python3` below.
+- **Linux (Ubuntu/Debian):** `sudo apt install python3.12 python3.12-venv`
+
+If `python3 --version` still shows the old version after installing, use
+the new one by name in step 3, for example `python3.12 -m venv .venv`.
+
+You also need [Git](https://git-scm.com/downloads) to get the code.
+
+### 2. Get the code
+
+```bash
+git clone https://github.com/codeboy64/gridcare-command-reconciliation.git
+cd gridcare-command-reconciliation
+```
+
+If you received a zip file instead, unzip it and `cd` into the folder.
+
+### 3. Create a virtual environment and install
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m pip install --upgrade pip
 pip install -e ".[dev]"
 ```
+
+The last line installs the tool and **pytest**, the only extra library
+(used for the tests). The tool itself uses only the Python standard library.
+
+If you open a new terminal later, run the `activate` line again before
+running the tool or the tests.
 
 ## Run
 
