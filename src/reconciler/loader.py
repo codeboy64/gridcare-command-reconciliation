@@ -23,6 +23,10 @@ class InvalidMessage(Exception):
     """A message that fails the general check (D9)."""
 
 
+class ScenarioFileError(Exception):
+    """The file as a whole can't be used (not JSON, or missing the basics)."""
+
+
 @dataclass
 class Scenario:
     """Everything the tool needs, after checking and the "as of" cutoff."""
@@ -52,17 +56,23 @@ def parse_time(value) -> datetime:
 
 def load_scenario(path: str | Path, as_of: datetime | None = None) -> Scenario:
     """Load a scenario file. `as_of` overrides the file's own "as_of" time."""
-    data = json.loads(Path(path).read_text())
+    try:
+        data = json.loads(Path(path).read_text())
+    except OSError as problem:
+        raise ScenarioFileError(f"can't read {path}: {problem}") from None
+    except json.JSONDecodeError as problem:
+        raise ScenarioFileError(f"{path} is not valid JSON: {problem}") from None
     return build_scenario(data, as_of)
 
 
 def build_scenario(data: dict, as_of: datetime | None = None) -> Scenario:
     """Check every message and keep the ones received by the "as of" time."""
-    site = data["site"]
-    site_id = site["site_id"]
-    controller_id = site["controller_id"]
+    site_id, controller_id, baseline_power_kw = _check_site(data)
     if as_of is None:
-        as_of = parse_time(data["as_of"])
+        try:
+            as_of = parse_time(data.get("as_of"))
+        except InvalidMessage as problem:
+            raise ScenarioFileError(f"'as_of' is missing or invalid: {problem}") from None
 
     rejected: list[dict] = []
 
@@ -76,6 +86,9 @@ def build_scenario(data: dict, as_of: datetime | None = None) -> Scenario:
                 rejected.append({"source": source, "reason": str(problem)})
         return kept
 
+    # A broken message is always listed as rejected, even if it arrived after
+    # the "as of" time: when a message is broken we often can't trust its
+    # received_at, so we can't reliably apply the cutoff to it.
     commands = check_all(
         data.get("command_requests", []), "command_requests", "request_id",
         lambda r: _check_command(r, site_id, controller_id),
@@ -93,13 +106,33 @@ def build_scenario(data: dict, as_of: datetime | None = None) -> Scenario:
     return Scenario(
         site_id=site_id,
         controller_id=controller_id,
-        baseline_power_kw=site["baseline_power_kw"],
+        baseline_power_kw=baseline_power_kw,
         as_of=as_of,
         commands=[c for c in commands if c.received_at <= as_of],
         events=[e for e in events if e.received_at <= as_of],
         readings=[r for r in readings if r.received_at <= as_of],
         rejected=rejected,
     )
+
+
+def _check_site(data) -> tuple[str, str, float]:
+    """The basics the whole file needs. Without these, nothing can be checked."""
+    if not isinstance(data, dict):
+        raise ScenarioFileError("scenario file is not a JSON object")
+    site = data.get("site")
+    if not isinstance(site, dict):
+        raise ScenarioFileError("scenario file is missing 'site'")
+    for field in ("site_id", "controller_id"):
+        if not isinstance(site.get(field), str) or not site[field]:
+            raise ScenarioFileError(f"'site' is missing '{field}'")
+    baseline = site.get("baseline_power_kw")
+    if isinstance(baseline, bool) or not isinstance(baseline, (int, float)):
+        raise ScenarioFileError("'site' is missing a numeric 'baseline_power_kw'")
+    for list_name in ("command_requests", "controller_events",
+                      "telemetry_measurements"):
+        if not isinstance(data.get(list_name, []), list):
+            raise ScenarioFileError(f"'{list_name}' is not a list")
+    return site["site_id"], site["controller_id"], baseline
 
 
 # --- The general check (D9), one function per message type ---------------
@@ -122,7 +155,7 @@ def _check_command(record, site_id, controller_id) -> Command:
         target_max_power_kw=_number(record, "target_max_power_kw"),
         effective_at=effective_at,
         expires_at=expires_at,
-        replaces_idempotency_key=record.get("replaces_idempotency_key"),
+        replaces_idempotency_key=_optional_text(record, "replaces_idempotency_key"),
     )
 
 
@@ -140,7 +173,7 @@ def _check_event(record, controller_id) -> ControllerEvent:
         event_type=event_type,
         occurred_at=parse_time(record["occurred_at"]),
         received_at=parse_time(record["received_at"]),
-        command_ref=record.get("command_ref"),
+        command_ref=_optional_text(record, "command_ref"),
     )
 
 
@@ -178,6 +211,13 @@ def _text(record, field) -> str:
     if not isinstance(value, str) or not value:
         raise InvalidMessage(f"{field} is not text: {value!r}")
     return value
+
+
+def _optional_text(record, field) -> str | None:
+    """A field that may be left out, but must be text if it's there."""
+    if record.get(field) is None:
+        return None
+    return _text(record, field)
 
 
 def _number(record, field) -> float:
