@@ -487,7 +487,7 @@ Output for the sample data at 14:18:30 (also saved as `examples/sample_output.js
 ## 10. Tests
 
 One test for each trap in the sample data, plus tests for the rules and two
-big-picture checks. Each test is a few lines.
+big-picture checks: 19 tests in all. Each test is a few lines.
 
 ### Traps in the sample data
 1. **Duplicate command:** req-002 is skipped, and there's only one v1 (D7).
@@ -510,8 +510,11 @@ big-picture checks. Each test is a few lines.
 11. **Over the limit after confirming:** status stays `confirmed`, compliance
     is `not_compliant` (D13).
 12. **Over the limit within 2 minutes of "applied":** compliance is
-    `ramping_down` (D3).
+    `ramping_down` (D3). Test 12b checks the other side: after the 2 minutes,
+    it's `not_compliant`.
 13. **Old reading:** more than 5 minutes old, compliance is `unknown` (D4).
+    Test 13b checks the other `unknown` case: the latest reading was taken
+    before the command was applied.
 14. **After expiry:** at 14:31, commands are `expired` and there's no active
     command (D10).
 15. **Broken message:** a missing field is rejected with a reason, and the
