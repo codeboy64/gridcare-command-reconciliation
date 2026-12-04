@@ -30,39 +30,68 @@ check it.
 What the tool needs to do.
 
 ### Reading the data
-1. Load the scenario file. If a record is broken or belongs to a different
-   site, flag it instead of crashing.
-2. Only use messages that had arrived by the "as of" time. The output should
-   show what we knew at that moment, not what we learned later.
+1. Load the scenario file and check every message against one set of rules
+   (D9): required fields, correct types, valid timestamps, known event types,
+   right site and controller. A message that fails is skipped and listed as
+   rejected, with the reason. The tool never crashes on a bad message.
+2. Only use messages whose `received_at` is at or before the "as of" time.
+   The output shows what we knew at that moment, not what we learned later.
 
 ### Commands
-3. If the same command is sent twice (same idempotency key, same content),
-   treat it as one. If the same key comes with different content, flag it.
-4. When a new command says it replaces an old one, handle the switch.
-5. A command isn't active before its start time or after its end time.
+3. If two commands have the same idempotency key and the same content, keep
+   one and list the other as a duplicate. If they have the same key but
+   different content, keep the first and show a warning (D7).
+4. When a new command says it replaces an old one (`replaces_idempotency_key`),
+   link the two. The old one stays active until the controller applies the
+   new one (D5). Then the old one is marked "replaced" and can't become
+   active again (D11).
+5. Before its `effective_at`, a command is not active yet. After its
+   `expires_at`, it's marked "expired" and the site can go back to its
+   `baseline_power_kw` (D10).
 
 ### Controller events
-6. Ignore duplicate events (same event ID). Put events in the order they
-   happened, not the order they arrived.
-7. Work out each command's status from its events.
-8. Notice when the controller disconnects and reconnects.
+6. Skip duplicate events (same event ID) and list them as duplicates. Put
+   events in the order they happened (`occurred_at`), not the order they
+   arrived (D6).
+7. Give each command a status (picked up, accepted, applied, confirmed,
+   replaced, expired) based on its controller events and meter readings.
+   The full list and the rules for moving between them are in section 7.
+8. Track whether the controller is online. If its last connection event is a
+   disconnect, show it as offline. A command it picked up but didn't accept
+   before disconnecting is not treated as running (D8).
 9. If a late event shows up for a command that's already been replaced, add
-   it to that command's history, but don't let it change what's active now.
+   it to that command's history marked as late, but don't change what's
+   active now (D11).
 
 ### Meter readings
-10. Ignore duplicate readings (same measurement ID). Put readings in the order
-    they were taken, not the order they arrived.
-11. Use the most recently *taken* reading for "right now," not the most
-    recently *received* one.
-12. Check whether the site is under the target, with a small buffer and a
-    short slow-down window (see D2 and D3).
-13. If the latest reading is too old, say "Unknown" (see D4).
+10. Skip duplicate readings (same measurement ID) and list them as
+    duplicates. Put readings in the order they were taken (`observed_at`),
+    not the order they arrived (D6).
+11. For "right now," use the reading with the latest `observed_at`, not the
+    one that arrived last. A late, older reading goes into the history but
+    never replaces a newer one.
+12. Compare the latest reading to the active command's target:
+    - at or under the target plus 1%: following the command (D2)
+    - over that, but within 2 minutes of "applied": slowing down (D3)
+    - over that, after the 2 minutes: not following the command
+13. If the latest reading is more than 5 minutes old at the "as of" time,
+    the result is "Unknown" instead of a yes or no (D4).
 
 ### Output
-14. Print JSON with: the current status, each command's history, the messages
-    that were skipped and why, and any warnings.
-15. Run from the command line, with options to change the "as of" time and
-    the settings below.
+14. Print JSON with:
+    - the active command, its target, and its status
+    - the latest meter reading, how old it is, and whether the site is
+      following the command
+    - whether the controller is online
+    - each command's history, step by step, with the message IDs behind each
+      step
+    - every message that was skipped (duplicate, rejected, or late), with the
+      reason
+    - any warnings, such as a conflicting duplicate command
+15. Run from the command line: `python -m reconciler <scenario file>`, with
+    optional settings for the "as of" time, the buffer (default 1%), the
+    slow-down window (default 2 minutes), and the "too old" limit (default
+    5 minutes).
 
 ## 3. Non-functional requirements
 
@@ -74,9 +103,9 @@ How the tool should behave.
 | Duplicates don't matter | Sending a message twice changes nothing | A test that duplicates everything |
 | Never goes backward | A late message can't undo a newer status | A test for the late v1 message |
 | Honest | Never says "confirmed" without meter proof; says "Unknown" instead of guessing | A test with old meter data |
-| Easy to check | Every status lists the messages it's based on | Checked in the tests |
-| Adjustable | Buffer, slow-down window, and "too old" limit are settings | Command-line options |
-| Simple | Plain Python, no extra libraries, one command to set up | README |
+| Easy to check | Every status lists the message IDs it's based on, and every skipped message has a reason | Checked in the tests |
+| Adjustable | The 1% buffer, 2-minute slow-down window, and 5-minute "too old" limit are settings, not fixed in the code | Command-line options |
+| Simple | Plain Python with no extra libraries (only pytest for tests), set up with one command | README |
 | Room to grow | Could later handle more sites, live data, or a database | "What I Would Do Next" |
 
 ## 4. Decisions
@@ -97,6 +126,7 @@ The assignment leaves some things open. Here's how I decided each one.
 | D10 | What happens after a command ends? | It's marked "Expired" and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
 | D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history, marked as late. Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
 | D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. Overlapping commands that don't replace each other are listed under "What I Would Do Next." |
+| D13 | Is "is the site following the command right now?" part of the status, or separate? | Separate. **Status** is how far the command got, and only moves forward. **Compliance** is a live answer for the active command: `compliant`, `ramping_down`, `not_compliant`, or `unknown`. | If the site goes over after being confirmed, the status stays `confirmed` and compliance becomes `not_compliant`. Mixing them would make the status jump back and forth and break the forward-only rule. "Compliance" is the word power operations teams use. |
 
 ## 5. Other assumptions
 
@@ -127,9 +157,83 @@ change what the operator sees in the sample data?"
 - **Alerts:** notify the operator when a site goes over its limit, the data
   becomes "Unknown," or the controller goes offline.
 
-## 7. Command statuses
+## 7. Command statuses and compliance
 
-_TODO: the list of statuses and what moves a command from one to the next._
+For each command the tool gives two separate answers:
+
+- **Status:** how far the command got. It only moves forward.
+- **Compliance:** whether the site is following the command at the "as of"
+  time. It can change from minute to minute.
+
+### Status
+
+A command moves forward through these steps:
+
+**received → picked_up → accepted → applied → confirmed**
+
+| Status | What it means | What moves it here |
+|---|---|---|
+| `received` | GridCARE has the command | The command request |
+| `picked_up` | The controller grabbed it | `command_retrieved` event |
+| `accepted` | The controller agreed to do it | `command_accepted` event |
+| `applied` | The controller says it's done | `command_applied` event |
+| `confirmed` | The meter shows it worked | A meter reading at or under target + 1%, taken after "applied" (D1, D2) |
+
+A command can also end in one of two ways:
+
+| Status | What it means | What moves it here |
+|---|---|---|
+| `replaced` | A newer command took over | The newer command gets applied (D5) |
+| `expired` | Its time is up | The "as of" time is past `expires_at` (D10) |
+
+**Status only moves forward.** A message for an earlier step, or a repeat
+of one, goes into the command's history but doesn't move the status back.
+
+Why this matters:
+
+1. **Late messages can't cause wrong answers.** If "applied" arrives before
+   a delayed "accepted," the status stays "applied." This is also what stops
+   the late "applied v1" (ctl-012) from bringing v1 back.
+2. **Same answer in any order.** The order messages arrive in doesn't change
+   the result. The shuffle test checks this.
+3. **No flickering.** An operator stops trusting a screen that jumps back
+   and forth.
+4. **It matches reality.** A controller can't un-apply a command by sending
+   an older message.
+
+**Sample data at 14:18:30:**
+
+- **v1:** received (14:00:00) → picked_up (14:04:30) → disconnect, stays
+  picked_up → picked up again (14:06:05, history only) → accepted (14:06:10)
+  → applied (14:06:40) → confirmed (14:07:00, 8,050 kW) → replaced (14:15:35)
+- **v2:** received (14:12:00) → picked_up (14:15:05) → accepted (14:15:10)
+  → applied (14:15:35) → confirmed (14:16:00, 7,520 kW)
+
+### Compliance
+
+Only the active command gets a compliance answer, based on the latest meter
+reading:
+
+| Compliance | When |
+|---|---|
+| `compliant` | At or under target + 1% (D2) |
+| `ramping_down` | Over that, but within 2 minutes of "applied" (D3) |
+| `not_compliant` | Over that, after the 2 minutes |
+| `unknown` | The latest reading is more than 5 minutes old (D4) |
+
+**Why it's separate from status:** "confirmed" is a milestone. If the site
+later goes over the limit, the status stays "confirmed" and compliance
+becomes `not_compliant`. If the site comes back under, compliance goes back
+to `compliant`. Mixing the two would mean the status jumps around, which
+breaks the forward-only rule.
+
+Example (made-up readings):
+
+| Time | Meter | Status | Compliance |
+|---|---|---|---|
+| 14:16 | 7,520 kW | confirmed | compliant |
+| 14:20 | 9,000 kW | confirmed | not_compliant |
+| 14:22 | 7,400 kW | confirmed | compliant |
 
 ## 8. Rules for sorting out the messages
 
