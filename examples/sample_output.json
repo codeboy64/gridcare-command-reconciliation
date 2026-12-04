@@ -1,0 +1,182 @@
+{
+  "site_id": "dc-rwc-01",
+  "as_of": "2026-08-12T14:18:30Z",
+  "settings": {
+    "tolerance_percent": 1.0,
+    "ramp_down_seconds": 120,
+    "max_reading_age_seconds": 300
+  },
+  "active_command": {
+    "command_id": "power-event-204:dc-rwc-01:v2",
+    "target_max_power_kw": 7500,
+    "effective_at": "2026-08-12T14:15:00Z",
+    "expires_at": "2026-08-12T14:30:00Z",
+    "status": "confirmed",
+    "compliance": "compliant",
+    "compliance_reason": "7,520 kW is within 1% of the 7,500 kW target",
+    "replacement_pending": null,
+    "latest_reading": {
+      "measurement_id": "tm-004",
+      "observed_at": "2026-08-12T14:16:00Z",
+      "power_kw": 7520,
+      "age_seconds": 150
+    }
+  },
+  "controller": {
+    "controller_id": "ctrl-rwc-01",
+    "online": true,
+    "history": [
+      {
+        "at": "2026-08-12T13:58:00Z",
+        "event": "connected",
+        "source": "ctl-001"
+      },
+      {
+        "at": "2026-08-12T14:04:45Z",
+        "event": "disconnected",
+        "source": "ctl-003"
+      },
+      {
+        "at": "2026-08-12T14:06:00Z",
+        "event": "connected",
+        "source": "ctl-004"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "command_id": "power-event-204:dc-rwc-01:v1",
+      "target_max_power_kw": 8000,
+      "status": "replaced",
+      "replaced_by": "power-event-204:dc-rwc-01:v2",
+      "history": [
+        {
+          "at": "2026-08-12T14:00:00Z",
+          "status": "received",
+          "source": "req-001"
+        },
+        {
+          "at": "2026-08-12T14:04:30Z",
+          "status": "picked_up",
+          "source": "ctl-002"
+        },
+        {
+          "at": "2026-08-12T14:06:05Z",
+          "source": "ctl-005",
+          "note": "command_retrieved, no change: already picked_up",
+          "arrived_after_seconds": 1
+        },
+        {
+          "at": "2026-08-12T14:06:10Z",
+          "status": "accepted",
+          "source": "ctl-006"
+        },
+        {
+          "at": "2026-08-12T14:06:40Z",
+          "status": "applied",
+          "source": "ctl-007"
+        },
+        {
+          "at": "2026-08-12T14:07:00Z",
+          "source": "ctl-012",
+          "note": "command_applied, no change: already applied",
+          "arrived_after_seconds": 540
+        },
+        {
+          "at": "2026-08-12T14:07:00Z",
+          "status": "confirmed",
+          "source": "tm-002",
+          "note": "8,050 kW"
+        },
+        {
+          "at": "2026-08-12T14:15:35Z",
+          "status": "replaced",
+          "source": "ctl-011",
+          "note": "replaced by power-event-204:dc-rwc-01:v2"
+        }
+      ]
+    },
+    {
+      "command_id": "power-event-204:dc-rwc-01:v2",
+      "target_max_power_kw": 7500,
+      "status": "confirmed",
+      "replaces": "power-event-204:dc-rwc-01:v1",
+      "history": [
+        {
+          "at": "2026-08-12T14:12:00Z",
+          "status": "received",
+          "source": "req-003"
+        },
+        {
+          "at": "2026-08-12T14:15:05Z",
+          "status": "picked_up",
+          "source": "ctl-009"
+        },
+        {
+          "at": "2026-08-12T14:15:10Z",
+          "status": "accepted",
+          "source": "ctl-010"
+        },
+        {
+          "at": "2026-08-12T14:15:35Z",
+          "status": "applied",
+          "source": "ctl-011"
+        },
+        {
+          "at": "2026-08-12T14:16:00Z",
+          "status": "confirmed",
+          "source": "tm-004",
+          "note": "7,520 kW"
+        }
+      ]
+    }
+  ],
+  "readings": [
+    {
+      "measurement_id": "tm-001",
+      "observed_at": "2026-08-12T13:59:00Z",
+      "power_kw": 10020,
+      "note": "not used"
+    },
+    {
+      "measurement_id": "tm-005",
+      "observed_at": "2026-08-12T14:01:00Z",
+      "power_kw": 9990,
+      "note": "not used; arrived 17 min after it was taken"
+    },
+    {
+      "measurement_id": "tm-003",
+      "observed_at": "2026-08-12T14:05:30Z",
+      "power_kw": 9100,
+      "note": "not used; arrived 2 min after it was taken"
+    },
+    {
+      "measurement_id": "tm-002",
+      "observed_at": "2026-08-12T14:07:00Z",
+      "power_kw": 8050,
+      "note": "confirmed power-event-204:dc-rwc-01:v1"
+    },
+    {
+      "measurement_id": "tm-004",
+      "observed_at": "2026-08-12T14:16:00Z",
+      "power_kw": 7520,
+      "note": "confirmed power-event-204:dc-rwc-01:v2; latest reading"
+    }
+  ],
+  "skipped": [
+    {
+      "source": "req-002",
+      "reason": "duplicate of req-001 (same key, same content)"
+    },
+    {
+      "source": "ctl-007",
+      "reason": "duplicate event ID (second copy, received 14:06:45)"
+    },
+    {
+      "source": "tm-002",
+      "reason": "duplicate measurement ID (second copy, received 14:07:05)"
+    }
+  ],
+  "rejected": [],
+  "warnings": []
+}

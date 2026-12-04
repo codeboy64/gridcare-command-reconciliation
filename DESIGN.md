@@ -53,41 +53,50 @@ What the tool needs to do.
 6. Skip duplicate events (same event ID) and list them as duplicates. Put
    events in the order they happened (`occurred_at`), not the order they
    arrived (D6).
-7. Give each command a status (picked up, accepted, applied, confirmed,
-   replaced, expired) based on its controller events and meter readings.
-   The full list and the rules for moving between them are in section 7.
+7. Give each command a status (`received`, `picked_up`, `accepted`,
+   `applied`, `confirmed`, `replaced`, `expired`) based on its controller
+   events and meter readings. A status only moves forward. The full list and
+   the rules for moving between them are in section 7.
 8. Track whether the controller is online. If its last connection event is a
    disconnect, show it as offline. A command it picked up but didn't accept
    before disconnecting is not treated as running (D8).
-9. If a late event shows up for a command that's already been replaced, add
-   it to that command's history marked as late, but don't change what's
-   active now (D11).
+9. If an event is for a step the command has already reached or passed, or
+   the command has already been replaced, it changes nothing. It still goes
+   into that command's history, with a note saying it changed nothing and how
+   long after it happened it arrived (`received_at` minus `occurred_at`).
+   Examples: ctl-005 (v1 picked up again) and ctl-012 ("applied v1," which
+   arrived 9 minutes after it happened, when v2 was already active) (D11).
 
 ### Meter readings
 10. Skip duplicate readings (same measurement ID) and list them as
     duplicates. Put readings in the order they were taken (`observed_at`),
     not the order they arrived (D6).
-11. For "right now," use the reading with the latest `observed_at`, not the
-    one that arrived last. A late, older reading goes into the history but
-    never replaces a newer one.
-12. Compare the latest reading to the active command's target:
-    - at or under the target plus 1%: following the command (D2)
-    - over that, but within 2 minutes of "applied": slowing down (D3)
-    - over that, after the 2 minutes: not following the command
-13. If the latest reading is more than 5 minutes old at the "as of" time,
-    the result is "Unknown" instead of a yes or no (D4).
+11. To work out compliance at the "as of" time, use the most recent reading:
+    the one with the latest `observed_at`, not the one that arrived last. An
+    older reading that arrives late is listed in the readings, with a note,
+    but never replaces a newer one. Example: at 14:18:30, tm-004 (taken
+    14:16:00) is used, not tm-005 (taken 14:01:00, arrived 14:18:00).
+12. Give the active command a compliance answer by comparing the latest
+    reading to its target (D13):
+    - `compliant`: at or under the target plus 1% (D2)
+    - `ramping_down`: over that, but within 2 minutes of "applied" (D3)
+    - `not_compliant`: over that, after the 2 minutes
+13. Compliance is `unknown` if the latest reading is more than 5 minutes old
+    at the "as of" time (D4), or if it was taken before the active command
+    was applied, since it says nothing about the new target.
 
 ### Output
 14. Print JSON with:
     - the active command, its target, and its status
-    - the latest meter reading, how old it is, and whether the site is
-      following the command
-    - whether the controller is online
-    - each command's history, step by step, with the message IDs behind each
+    - the latest meter reading, how old it is, and the compliance answer
+    - whether the controller is online, and its connection history
+    - each command's history, step by step, with the message ID behind each
       step
-    - every message that was skipped (duplicate, rejected, or late), with the
-      reason
+    - every meter reading, with a note on how it was used
+    - every duplicate (skipped) and every message that failed the check in
+      requirement 1 (rejected), with the reason
     - any warnings, such as a conflicting duplicate command
+    - the settings used
 15. Run from the command line: `python -m reconciler <scenario file>`, with
     optional settings for the "as of" time, the buffer (default 1%), the
     slow-down window (default 2 minutes), and the "too old" limit (default
@@ -124,7 +133,7 @@ The assignment leaves some things open. Here's how I decided each one.
 | D8 | Does the controller keep following the command while disconnected? | Assume yes, but show the controller as offline. | Controllers usually keep the last setting, but we can't check while it's offline. |
 | D9 | What about broken or unexpected messages? | Check every message against one set of rules: required fields, correct types, valid timestamps, known event types, right site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler and safer than lots of special cases. A bad message should never crash the tool or quietly change the answer. I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Noted in "What I Would Do Next." |
 | D10 | What happens after a command ends? | It's marked "Expired" and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
-| D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history, marked as late. Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
+| D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history with a note saying it changed nothing and how late it arrived (9 minutes). Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
 | D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. Overlapping commands that don't replace each other are listed under "What I Would Do Next." |
 | D13 | Is "is the site following the command right now?" part of the status, or separate? | Separate. **Status** is how far the command got, and only moves forward. **Compliance** is a live answer for the active command: `compliant`, `ramping_down`, `not_compliant`, or `unknown`. | If the site goes over after being confirmed, the status stays `confirmed` and compliance becomes `not_compliant`. Mixing them would make the status jump back and forth and break the forward-only rule. "Compliance" is the word power operations teams use. |
 
@@ -220,6 +229,7 @@ reading:
 | `ramping_down` | Over that, but within 2 minutes of "applied" (D3) |
 | `not_compliant` | Over that, after the 2 minutes |
 | `unknown` | The latest reading is more than 5 minutes old (D4) |
+| `unknown` | The latest reading was taken before the active command was applied, so it says nothing about the new target |
 
 **Why it's separate from status:** "confirmed" is a milestone. If the site
 later goes over the limit, the status stays "confirmed" and compliance
@@ -279,7 +289,7 @@ or rejected list. Nothing disappears silently (D11).
 | Part | What the operator gets from it |
 |---|---|
 | `settings` | Which numbers were used (buffer, slow-down window, "too old" limit), so the result can be checked |
-| `active_command` | What the limit is right now, its status, and whether the site is following it. The part to look at first |
+| `active_command` | What the limit is right now, its status, whether the site is following it, and any replacement waiting to take over (`replacement_pending`, D5). The part to look at first |
 | `controller` | Whether the controller is online, and when it connected or dropped out |
 | `commands` | Each command's status and step-by-step history, with the message behind every step |
 | `readings` | Every meter reading, sorted by when it was taken, with a note on how it was used |
@@ -287,14 +297,14 @@ or rejected list. Nothing disappears silently (D11).
 | `rejected` | Messages that failed the check in D9, with the reason |
 | `warnings` | Anything odd, such as a conflicting duplicate command |
 
-Expected output for the sample data at 14:18:30:
+Output for the sample data at 14:18:30 (also saved as `examples/sample_output.json`):
 
 ```json
 {
   "site_id": "dc-rwc-01",
   "as_of": "2026-08-12T14:18:30Z",
   "settings": {
-    "tolerance_percent": 1,
+    "tolerance_percent": 1.0,
     "ramp_down_seconds": 120,
     "max_reading_age_seconds": 300
   },
@@ -306,6 +316,7 @@ Expected output for the sample data at 14:18:30:
     "status": "confirmed",
     "compliance": "compliant",
     "compliance_reason": "7,520 kW is within 1% of the 7,500 kW target",
+    "replacement_pending": null,
     "latest_reading": {
       "measurement_id": "tm-004",
       "observed_at": "2026-08-12T14:16:00Z",
@@ -317,9 +328,21 @@ Expected output for the sample data at 14:18:30:
     "controller_id": "ctrl-rwc-01",
     "online": true,
     "history": [
-      { "at": "2026-08-12T13:58:00Z", "event": "connected", "source": "ctl-001" },
-      { "at": "2026-08-12T14:04:45Z", "event": "disconnected", "source": "ctl-003" },
-      { "at": "2026-08-12T14:06:00Z", "event": "connected", "source": "ctl-004" }
+      {
+        "at": "2026-08-12T13:58:00Z",
+        "event": "connected",
+        "source": "ctl-001"
+      },
+      {
+        "at": "2026-08-12T14:04:45Z",
+        "event": "disconnected",
+        "source": "ctl-003"
+      },
+      {
+        "at": "2026-08-12T14:06:00Z",
+        "event": "connected",
+        "source": "ctl-004"
+      }
     ]
   },
   "commands": [
@@ -329,14 +352,50 @@ Expected output for the sample data at 14:18:30:
       "status": "replaced",
       "replaced_by": "power-event-204:dc-rwc-01:v2",
       "history": [
-        { "at": "2026-08-12T14:00:00Z", "status": "received", "source": "req-001" },
-        { "at": "2026-08-12T14:04:30Z", "status": "picked_up", "source": "ctl-002" },
-        { "at": "2026-08-12T14:06:05Z", "note": "picked up again after reconnect, no change", "source": "ctl-005" },
-        { "at": "2026-08-12T14:06:10Z", "status": "accepted", "source": "ctl-006" },
-        { "at": "2026-08-12T14:06:40Z", "status": "applied", "source": "ctl-007" },
-        { "at": "2026-08-12T14:07:00Z", "status": "confirmed", "source": "tm-002", "note": "8,050 kW" },
-        { "at": "2026-08-12T14:07:00Z", "note": "applied again, arrived 9 min late, no change", "source": "ctl-012" },
-        { "at": "2026-08-12T14:15:35Z", "status": "replaced", "source": "ctl-011" }
+        {
+          "at": "2026-08-12T14:00:00Z",
+          "status": "received",
+          "source": "req-001"
+        },
+        {
+          "at": "2026-08-12T14:04:30Z",
+          "status": "picked_up",
+          "source": "ctl-002"
+        },
+        {
+          "at": "2026-08-12T14:06:05Z",
+          "source": "ctl-005",
+          "note": "command_retrieved, no change: already picked_up",
+          "arrived_after_seconds": 1
+        },
+        {
+          "at": "2026-08-12T14:06:10Z",
+          "status": "accepted",
+          "source": "ctl-006"
+        },
+        {
+          "at": "2026-08-12T14:06:40Z",
+          "status": "applied",
+          "source": "ctl-007"
+        },
+        {
+          "at": "2026-08-12T14:07:00Z",
+          "source": "ctl-012",
+          "note": "command_applied, no change: already applied",
+          "arrived_after_seconds": 540
+        },
+        {
+          "at": "2026-08-12T14:07:00Z",
+          "status": "confirmed",
+          "source": "tm-002",
+          "note": "8,050 kW"
+        },
+        {
+          "at": "2026-08-12T14:15:35Z",
+          "status": "replaced",
+          "source": "ctl-011",
+          "note": "replaced by power-event-204:dc-rwc-01:v2"
+        }
       ]
     },
     {
@@ -345,25 +404,80 @@ Expected output for the sample data at 14:18:30:
       "status": "confirmed",
       "replaces": "power-event-204:dc-rwc-01:v1",
       "history": [
-        { "at": "2026-08-12T14:12:00Z", "status": "received", "source": "req-003" },
-        { "at": "2026-08-12T14:15:05Z", "status": "picked_up", "source": "ctl-009" },
-        { "at": "2026-08-12T14:15:10Z", "status": "accepted", "source": "ctl-010" },
-        { "at": "2026-08-12T14:15:35Z", "status": "applied", "source": "ctl-011" },
-        { "at": "2026-08-12T14:16:00Z", "status": "confirmed", "source": "tm-004", "note": "7,520 kW" }
+        {
+          "at": "2026-08-12T14:12:00Z",
+          "status": "received",
+          "source": "req-003"
+        },
+        {
+          "at": "2026-08-12T14:15:05Z",
+          "status": "picked_up",
+          "source": "ctl-009"
+        },
+        {
+          "at": "2026-08-12T14:15:10Z",
+          "status": "accepted",
+          "source": "ctl-010"
+        },
+        {
+          "at": "2026-08-12T14:15:35Z",
+          "status": "applied",
+          "source": "ctl-011"
+        },
+        {
+          "at": "2026-08-12T14:16:00Z",
+          "status": "confirmed",
+          "source": "tm-004",
+          "note": "7,520 kW"
+        }
       ]
     }
   ],
   "readings": [
-    { "measurement_id": "tm-001", "observed_at": "2026-08-12T13:59:00Z", "power_kw": 10020, "note": "before any command" },
-    { "measurement_id": "tm-005", "observed_at": "2026-08-12T14:01:00Z", "power_kw": 9990, "note": "arrived 17 min late, older than the latest reading" },
-    { "measurement_id": "tm-003", "observed_at": "2026-08-12T14:05:30Z", "power_kw": 9100, "note": "taken before v1 was applied" },
-    { "measurement_id": "tm-002", "observed_at": "2026-08-12T14:07:00Z", "power_kw": 8050, "note": "confirmed v1" },
-    { "measurement_id": "tm-004", "observed_at": "2026-08-12T14:16:00Z", "power_kw": 7520, "note": "confirmed v2, latest reading" }
+    {
+      "measurement_id": "tm-001",
+      "observed_at": "2026-08-12T13:59:00Z",
+      "power_kw": 10020,
+      "note": "not used"
+    },
+    {
+      "measurement_id": "tm-005",
+      "observed_at": "2026-08-12T14:01:00Z",
+      "power_kw": 9990,
+      "note": "not used; arrived 17 min after it was taken"
+    },
+    {
+      "measurement_id": "tm-003",
+      "observed_at": "2026-08-12T14:05:30Z",
+      "power_kw": 9100,
+      "note": "not used; arrived 2 min after it was taken"
+    },
+    {
+      "measurement_id": "tm-002",
+      "observed_at": "2026-08-12T14:07:00Z",
+      "power_kw": 8050,
+      "note": "confirmed power-event-204:dc-rwc-01:v1"
+    },
+    {
+      "measurement_id": "tm-004",
+      "observed_at": "2026-08-12T14:16:00Z",
+      "power_kw": 7520,
+      "note": "confirmed power-event-204:dc-rwc-01:v2; latest reading"
+    }
   ],
   "skipped": [
-    { "source": "req-002", "reason": "duplicate of req-001 (same key, same content)" },
-    { "source": "ctl-007", "reason": "duplicate event ID (second copy, received 14:06:45)" },
-    { "source": "tm-002", "reason": "duplicate measurement ID (second copy, received 14:07:05)" }
+    {
+      "source": "req-002",
+      "reason": "duplicate of req-001 (same key, same content)"
+    },
+    {
+      "source": "ctl-007",
+      "reason": "duplicate event ID (second copy, received 14:06:45)"
+    },
+    {
+      "source": "tm-002",
+      "reason": "duplicate measurement ID (second copy, received 14:07:05)"
+    }
   ],
   "rejected": [],
   "warnings": []
