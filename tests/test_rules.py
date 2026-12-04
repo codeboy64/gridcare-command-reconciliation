@@ -1,0 +1,60 @@
+"""Tests 10-15: the rules, with small made-up inputs (DESIGN.md section 10)."""
+
+from helpers import command, run, sample_data, small_scenario
+
+
+def test_10_conflicting_duplicate_keeps_first_and_warns():
+    data = sample_data()
+    data["command_requests"][1]["target_max_power_kw"] = 6000  # req-002
+    output = run(data)
+    assert command(output, "v1")["target_max_power_kw"] == 8000
+    assert any("req-002" in w and "req-001" in w for w in output["warnings"])
+    assert any(s["source"] == "req-002" and "conflicts" in s["reason"]
+               for s in output["skipped"])
+
+
+def test_11_over_the_limit_after_confirming():
+    data = small_scenario([("14:07:00", 7900), ("14:10:00", 9000)], as_of="14:11:00")
+    active = run(data)["active_command"]
+    assert active["status"] == "confirmed"
+    assert active["compliance"] == "not_compliant"
+
+
+def test_12_over_the_limit_within_two_minutes_is_ramping_down():
+    data = small_scenario([("14:07:30", 8600)], as_of="14:08:00")
+    active = run(data)["active_command"]
+    assert active["status"] == "applied"
+    assert active["compliance"] == "ramping_down"
+
+
+def test_12b_over_the_limit_after_two_minutes_is_not_compliant():
+    data = small_scenario([("14:09:00", 8600)], as_of="14:09:30")
+    assert run(data)["active_command"]["compliance"] == "not_compliant"
+
+
+def test_13_old_reading_makes_compliance_unknown():
+    data = small_scenario([("14:07:00", 7900)], as_of="14:12:30")  # 330 s old
+    active = run(data)["active_command"]
+    assert active["status"] == "confirmed"
+    assert active["compliance"] == "unknown"
+
+
+def test_13b_reading_from_before_applied_makes_compliance_unknown():
+    data = small_scenario([("14:06:00", 9500)], as_of="14:07:00")
+    assert run(data)["active_command"]["compliance"] == "unknown"
+
+
+def test_14_after_expiry_there_is_no_active_command():
+    output = run(sample_data(), as_of="2026-08-12T14:31:00Z")
+    assert output["active_command"] is None
+    assert command(output, "v1")["status"] == "replaced"
+    assert command(output, "v2")["status"] == "expired"
+
+
+def test_15_broken_message_is_rejected_without_crashing():
+    data = sample_data()
+    del data["telemetry_measurements"][0]["power_kw"]  # tm-001
+    output = run(data)
+    assert output["rejected"] == [
+        {"source": "tm-001", "reason": "missing field(s): power_kw"}]
+    assert output["active_command"]["compliance"] == "compliant"
