@@ -237,7 +237,38 @@ Example (made-up readings):
 
 ## 8. Rules for sorting out the messages
 
-_TODO: duplicates, ordering, replaced commands, checking against the target._
+The order the tool does things in. Every step comes from a decision above.
+
+1. **Check every message (D9).** Anything broken goes on the rejected list
+   with a reason.
+2. **Drop anything received after the "as of" time (D6).** We only use what
+   we knew at that moment.
+3. **Remove duplicates (D7).** Commands with the same key and content, events
+   with the same event ID, readings with the same measurement ID. Each skipped
+   copy is listed with the reason. In the sample: req-002, the second ctl-007,
+   and the second tm-002.
+4. **Put events and readings in order of when they happened (D6),** not when
+   they arrived. In the sample, tm-005 (taken 14:01) moves near the start.
+5. **Go through the controller events in order and move each command's status
+   forward (section 7).** An event for a later step moves the status up. An
+   event for an earlier or repeated step goes into the history only (v1's
+   second pickup at 14:06:05). Track whether the controller is online (D8).
+6. **Handle replacement (D5, D11).** When the new command is applied, the old
+   one becomes `replaced`. Any later message about the old one goes into its
+   history with no effect (ctl-012).
+7. **Check for confirmation (D1, D2).** After a command is applied, the first
+   reading taken after that time and within target + 1% marks it `confirmed`.
+   A reading taken before "applied" doesn't count: tm-003 (14:05:30) can't
+   confirm v1, which was applied at 14:06:40. v1 is confirmed by tm-002
+   (14:07:00).
+8. **Check expiry (D10).** If the "as of" time is past `expires_at`, the
+   command is `expired`.
+9. **Pick the active command (D12).** The one that's applied, not replaced,
+   and not expired. In the sample: v2.
+10. **Work out compliance for the active command (D2, D3, D4, D13)** from the
+    reading with the latest `observed_at`. In the sample: tm-004, 7,520 kW,
+    2.5 minutes old, so `compliant`.
+11. **Build the output (section 9).**
 
 ## 9. Output format
 
