@@ -1,25 +1,41 @@
-# AI Usage Log
+# How I Used AI
 
-Running log of how AI tools were used, what I accepted, what I changed or
-rejected, and how I verified the result. Summarized in the README.
+Notes on where I used AI, what I kept, what I changed, and how I checked it.
 
-## 2026-12-03 — Design exploration (Claude)
-- **How I used it:** Sparring partner to pressure-test my reading of the
-  scenario and enumerate edge cases in the data before designing.
-- **Kept:** Separating controller-reported "applied" from telemetry-
-  "confirmed"; checklist of data anomalies (duplicates, late/out-of-order
-  records, supersession, event-ID gap).
-- **Changed/rejected:** _(fill in as I finalize decisions)_
-- **Verified:** Traced each record in sample_scenario.json by hand against
-  my final rules.
+## Dec 3: Understanding the problem (Claude)
+- **What I did:** Went through the assignment and the sample data with
+  Claude to find the tricky cases before I started designing.
+- **What I kept:** The idea of having two separate statuses: "applied" (the
+  controller says it's done) and "confirmed" (the meter shows it worked).
+  Also the list of tricky cases in the data: duplicates, late messages,
+  a replaced command, and a missing event ID.
+- **What I changed:** Claude suggested that the old command (v1) stops
+  being active when the controller *accepts* the new one (v2). I changed
+  it to when the controller *applies* v2. Accepting just means the
+  controller agreed to do it. Applying means it's actually done. This
+  matches my rule of only trusting what has actually happened.
+- **How I checked:** Went through every record in the sample data by hand
+  and made sure my rules handle each one.
 
-## 2026-12-03 — Project setup (Claude)
-- **How I used it:** Generated the Python project skeleton (pyproject.toml,
-  venv, pytest, smoke test).
-- **Kept:** Project layout, pyproject.toml, editable install.
-- **Corrected:** The AI-suggested smoke test opened `data/sample_scenario.json`
-  with a path relative to the current working directory. It passed from the
-  terminal but failed under IntelliJ's pytest runner, which runs from `tests/`
-  (FileNotFoundError). Changed it to resolve the path from `__file__` so tests
-  pass regardless of where they are run from.
-- **Verified:** Test passes from both IntelliJ and the terminal (`pytest`).
+## Dec 3: Project setup (Claude)
+- **What I did:** Had Claude set up the basic Python project and a first
+  simple test.
+- **What I kept:** The folder layout and project config.
+- **What I fixed:** The test opened the data file using a path that only
+  worked when run from the main project folder. It failed when I ran it
+  from IntelliJ. I changed it so the test finds the file no matter where
+  it's run from.
+- **How I checked:** The test passes in both IntelliJ and the terminal.
+
+## Dec 3: Handling bad or missing messages (Claude)
+- **What I did:** Talked through whether to warn about a missing event ID
+  (ctl-008 is missing from the sample data).
+- **What I changed:** Claude first suggested adding a warning for gaps in
+  event IDs. I pushed back: you could argue for a special check on almost
+  every field. Instead I went with one general check: every message must
+  have the right fields, types, and site, or it gets rejected with a reason.
+  I dropped the gap warning. It doesn't change any command's status, and it
+  depends on IDs being numbered in order, which I can't confirm. I listed it
+  under "What I Would Do Next."
+- **How I decide what to handle:** Does it change what the operator sees or
+  what they'd do? If not, I leave it out on purpose.
