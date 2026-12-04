@@ -1,0 +1,195 @@
+{
+  "scenario_name": "Power event 204 - Redwood City site",
+  "as_of": "2026-08-12T14:18:30Z",
+  "conventions": {
+    "power_unit": "kW",
+    "timestamp_format": "UTC ISO 8601",
+    "command_target_meaning": "Maximum permitted site power consumption during the effective interval",
+    "note": "Candidates may define and document telemetry freshness, target tolerance, redelivery, and state-transition rules."
+  },
+  "site": {
+    "site_id": "dc-rwc-01",
+    "controller_id": "ctrl-rwc-01",
+    "baseline_power_kw": 10000
+  },
+  "command_requests": [
+    {
+      "request_id": "req-001",
+      "received_at": "2026-08-12T14:00:00Z",
+      "idempotency_key": "power-event-204:dc-rwc-01:v1",
+      "site_id": "dc-rwc-01",
+      "controller_id": "ctrl-rwc-01",
+      "target_max_power_kw": 8000,
+      "effective_at": "2026-08-12T14:05:00Z",
+      "expires_at": "2026-08-12T14:30:00Z",
+      "reason": "Power event 204"
+    },
+    {
+      "request_id": "req-002",
+      "received_at": "2026-08-12T14:00:02Z",
+      "idempotency_key": "power-event-204:dc-rwc-01:v1",
+      "site_id": "dc-rwc-01",
+      "controller_id": "ctrl-rwc-01",
+      "target_max_power_kw": 8000,
+      "effective_at": "2026-08-12T14:05:00Z",
+      "expires_at": "2026-08-12T14:30:00Z",
+      "reason": "Power event 204 - duplicate submission"
+    },
+    {
+      "request_id": "req-003",
+      "received_at": "2026-08-12T14:12:00Z",
+      "idempotency_key": "power-event-204:dc-rwc-01:v2",
+      "replaces_idempotency_key": "power-event-204:dc-rwc-01:v1",
+      "site_id": "dc-rwc-01",
+      "controller_id": "ctrl-rwc-01",
+      "target_max_power_kw": 7500,
+      "effective_at": "2026-08-12T14:15:00Z",
+      "expires_at": "2026-08-12T14:30:00Z",
+      "reason": "Power event 204 - revised target"
+    }
+  ],
+  "controller_events": [
+    {
+      "event_id": "ctl-001",
+      "event_type": "controller_connected",
+      "controller_id": "ctrl-rwc-01",
+      "occurred_at": "2026-08-12T13:58:00Z",
+      "received_at": "2026-08-12T13:58:01Z"
+    },
+    {
+      "event_id": "ctl-002",
+      "event_type": "command_retrieved",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:04:30Z",
+      "received_at": "2026-08-12T14:04:31Z"
+    },
+    {
+      "event_id": "ctl-003",
+      "event_type": "controller_disconnected",
+      "controller_id": "ctrl-rwc-01",
+      "occurred_at": "2026-08-12T14:04:45Z",
+      "received_at": "2026-08-12T14:04:46Z"
+    },
+    {
+      "event_id": "ctl-004",
+      "event_type": "controller_connected",
+      "controller_id": "ctrl-rwc-01",
+      "occurred_at": "2026-08-12T14:06:00Z",
+      "received_at": "2026-08-12T14:06:01Z"
+    },
+    {
+      "event_id": "ctl-005",
+      "event_type": "command_retrieved",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:06:05Z",
+      "received_at": "2026-08-12T14:06:06Z"
+    },
+    {
+      "event_id": "ctl-006",
+      "event_type": "command_accepted",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:06:10Z",
+      "received_at": "2026-08-12T14:06:11Z"
+    },
+    {
+      "event_id": "ctl-007",
+      "event_type": "command_applied",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:06:40Z",
+      "received_at": "2026-08-12T14:06:41Z"
+    },
+    {
+      "event_id": "ctl-007",
+      "event_type": "command_applied",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:06:40Z",
+      "received_at": "2026-08-12T14:06:45Z",
+      "note": "Duplicate delivery of ctl-007"
+    },
+    {
+      "event_id": "ctl-009",
+      "event_type": "command_retrieved",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v2",
+      "occurred_at": "2026-08-12T14:15:05Z",
+      "received_at": "2026-08-12T14:15:06Z"
+    },
+    {
+      "event_id": "ctl-010",
+      "event_type": "command_accepted",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v2",
+      "occurred_at": "2026-08-12T14:15:10Z",
+      "received_at": "2026-08-12T14:15:11Z"
+    },
+    {
+      "event_id": "ctl-011",
+      "event_type": "command_applied",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v2",
+      "occurred_at": "2026-08-12T14:15:35Z",
+      "received_at": "2026-08-12T14:15:36Z"
+    },
+    {
+      "event_id": "ctl-012",
+      "event_type": "command_applied",
+      "controller_id": "ctrl-rwc-01",
+      "command_ref": "power-event-204:dc-rwc-01:v1",
+      "occurred_at": "2026-08-12T14:07:00Z",
+      "received_at": "2026-08-12T14:16:00Z",
+      "note": "Late acknowledgment for the older command"
+    }
+  ],
+  "telemetry_measurements": [
+    {
+      "measurement_id": "tm-001",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T13:59:00Z",
+      "received_at": "2026-08-12T13:59:02Z",
+      "power_kw": 10020
+    },
+    {
+      "measurement_id": "tm-002",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T14:07:00Z",
+      "received_at": "2026-08-12T14:07:03Z",
+      "power_kw": 8050
+    },
+    {
+      "measurement_id": "tm-002",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T14:07:00Z",
+      "received_at": "2026-08-12T14:07:05Z",
+      "power_kw": 8050,
+      "note": "Duplicate delivery of tm-002"
+    },
+    {
+      "measurement_id": "tm-003",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T14:05:30Z",
+      "received_at": "2026-08-12T14:08:00Z",
+      "power_kw": 9100,
+      "note": "Delayed and out-of-order measurement"
+    },
+    {
+      "measurement_id": "tm-004",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T14:16:00Z",
+      "received_at": "2026-08-12T14:16:03Z",
+      "power_kw": 7520
+    },
+    {
+      "measurement_id": "tm-005",
+      "site_id": "dc-rwc-01",
+      "observed_at": "2026-08-12T14:01:00Z",
+      "received_at": "2026-08-12T14:18:00Z",
+      "power_kw": 9990,
+      "note": "Very late measurement that should not confirm the current command"
+    }
+  ]
+}
