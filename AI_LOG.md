@@ -52,3 +52,17 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   went with `compliance` because it's the term power operations teams use.
 - **How I'll check:** Verify the expected output by hand against the sample
   data before writing code.
+
+## Dec 4: Data models (Claude)
+- **What I did:** Had Claude write the first draft of `models.py`: the
+  statuses, the three message types, and the settings.
+- **What I changed:** Claude used plain string constants for the statuses
+  and compliance values (`APPLIED = "applied"`). I switched them to
+  `StrEnum`, so each set of values is grouped together and a bad value
+  raises an error instead of slipping through. Because `StrEnum` values
+  are also strings, they still print straight into the JSON output.
+- **What I kept:** The step order stays a separate dictionary, since only
+  the five steps have an order. "Replaced" and "expired" are endings, not
+  steps.
+- **How I checked:** Confirmed the enums print as plain strings in JSON
+  and that an unknown status raises an error.
