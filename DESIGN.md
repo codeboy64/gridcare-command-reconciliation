@@ -36,7 +36,7 @@ What the tool must do:
 4. Say which command is active and whether the site is complying with it.
 5. Show each command's history and every skipped or rejected message.
 
-The details are in the decisions (section 4) and the steps (section 8).
+The details are in the decisions (section 6) and the steps (section 8).
 
 ## 3. Non-functional requirements
 
@@ -50,36 +50,16 @@ How the tool should be built, beyond the correctness rules in section 7
 - **Room to grow:** the core logic handles one message at a time in time
   order, so it could run on live data later.
 
-## 4. Decisions
+## 4. Assumptions
 
-Choices the assignment left open, and why I made each one.
-
-| # | Question | Decision | Why |
-|---|---|---|---|
-| D1 | What's the difference between "applied" and "confirmed"? | **Applied** = the controller says it did it. **Confirmed** = the meter shows it worked. | The controller saying "done" isn't proof. The meter is. The operator should know which one they have. |
-| D2 | How close to the target is close enough? | The target is a maximum. Anything up to 1% over still counts. | Power goes up and down a little on its own. 8,050 vs 8,000 and 7,520 vs 7,500 both pass. |
-| D3 | How long does the site get to slow down? | 2 minutes after "applied." Readings over the target during that time count as "slowing down," not a problem. | Equipment can't drop its power instantly. |
-| D4 | When is a meter reading too old? | More than 5 minutes old means the status is "Unknown." | Better to say "Unknown" than to guess from old data. |
-| D5 | When does a new command take over from the one it replaces? | When the controller says it has **applied** the new one. Until then, the old one is still active and the new one shows as "waiting." | The screen should show what the site is actually doing, not what we asked for. "Accepted" only means the controller agreed to do it. |
-| D6 | Which timestamp do we go by? | When it happened (`occurred_at` / `observed_at`) for putting things in order. When it arrived (`received_at`) for the "as of" cutoff and spotting late messages. | When something happened is the truth. When it arrived only tells us when we found out. |
-| D7 | What if the same command key comes with different content? | Keep the first one and flag the conflict. | Quietly overwriting a power command is risky. |
-| D8 | Does the controller keep following the command while disconnected? | Assume yes, but show the controller as offline. | Controllers usually keep the last setting, but we can't check while it's offline. |
-| D9 | What about broken or unexpected messages? | One small check for every message: required fields are there, timestamps can be read, the event type is known, and it's for this site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler than lots of special cases, and it covers the most common real failures (missing fields, unreadable timestamps). I kept it deliberately small: stricter checks on each field's type are listed in the README under "What I Would Do Next." I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Also noted there. |
-| D10 | What happens after a command ends? | It's marked "Expired" and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
-| D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history with a note saying it changed nothing and how late it arrived (9 minutes). Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
-| D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. If two unrelated commands ever overlap, the code treats the most recently applied one as active; a better rule is listed in the README under "What I Would Do Next." |
-| D13 | Is "is the site following the command right now?" part of the status, or separate? | Separate. **Status** is how far the command got. **Compliance** is a live answer for the active command: `compliant`, `ramping_down`, `not_compliant`, or `unknown`. | If the site goes over after being confirmed, the status stays `confirmed` and compliance becomes `not_compliant`. Mixing them would make the status jump back and forth. "Compliance" is the word power operations teams use. |
-
-## 5. Assumptions
-
-- One site and one controller per file. The data fits in memory.
+- One site and one controller per file.
 - The controller and meter clocks are correct.
 - `baseline_power_kw` is how much power the site uses when no command is
   active.
 
-## 6. Command statuses and compliance
+## 5. Command statuses and compliance
 
-For each command the tool gives two separate answers:
+I model each command with two separate parts:
 
 - **Status** is the command's history: how far it got.
 - **Compliance** is the live check: is the site under the limit at the
@@ -124,6 +104,27 @@ reading:
 | `ramping_down` | Over that, but within 2 minutes of "applied" (D3) |
 | `not_compliant` | Over that, after the 2 minutes |
 | `unknown` | The latest reading is more than 5 minutes old (D4), or was taken before the command was applied |
+
+## 6. Decisions
+
+Choices the assignment left open, and why I made each one. The key
+decisions are in bold.
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| **D1** | **What's the difference between "applied" and "confirmed"?** | **Applied** = the controller says it did it. **Confirmed** = the meter shows it worked. | The controller saying "done" isn't proof. The meter is. The operator should know which one they have. |
+| D2 | How close to the target is close enough? | The target is a maximum. Anything up to 1% over still counts. | Power goes up and down a little on its own. 8,050 vs 8,000 and 7,520 vs 7,500 both pass. |
+| D3 | How long does the site get to slow down? | 2 minutes after "applied." Readings over the target during that time count as `ramping_down`, not a problem. | Equipment can't drop its power instantly. |
+| D4 | When is a meter reading too old? | More than 5 minutes old means compliance is `unknown`. | Better to say "unknown" than to guess from old data. |
+| **D5** | **When does a new command take over from the one it replaces?** | When the controller says it has **applied** the new one. Until then, the old one is still active and the new one shows as pending (`replacement_pending`). | The screen should show what the site is actually doing, not what we asked for. "Accepted" only means the controller agreed to do it. |
+| **D6** | **Which timestamp do we go by?** | When it happened (`occurred_at` / `observed_at`) for putting things in order. When it arrived (`received_at`) for the "as of" cutoff and spotting late messages. | When something happened is the truth. When it arrived only tells us when we found out. |
+| D7 | What if the same command key comes with different content? | Keep the first one and flag the conflict. | Quietly overwriting a power command is risky. |
+| D8 | Does the controller keep following the command while disconnected? | Assume yes, but show the controller as offline. | Controllers usually keep the last setting, but we can't check while it's offline. |
+| D9 | What about broken or unexpected messages? | One small check for every message: required fields are there, timestamps can be read, the event type is known, and it's for this site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler than lots of special cases, and it covers the most common real failures (missing fields, unreadable timestamps). I kept it deliberately small: stricter checks on each field's type are listed in the README under "What I Would Do Next." I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Also noted there. |
+| D10 | What happens after a command ends? | It's marked `expired` and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
+| **D11** | **What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over)** | Add it to that command's history with a note saying it changed nothing and how late it arrived (9 minutes). Don't change what's active: v2 stays active and v1 stays replaced. | It happened when v1 was already applied, so it changes nothing. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
+| D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. If two unrelated commands ever overlap, the code treats the most recently applied one as active; a better rule is listed in the README under "What I Would Do Next." |
+| **D13** | **Is "is the site following the command right now?" part of the status, or separate?** | Separate. **Status** is how far the command got. **Compliance** is a live answer for the active command: `compliant`, `ramping_down`, `not_compliant`, or `unknown`. | If the site goes over after being confirmed, the status stays `confirmed` and compliance becomes `not_compliant`. Mixing them would make the status jump back and forth. "Compliance" is the word power operations teams use. |
 
 ## 7. Invariants
 
@@ -197,8 +198,6 @@ The full output is in `examples/sample_output.json`.
 
 ## 10. Tests
 
-22 tests. Run them with `pytest`.
-
 | # | Test | What it checks |
 |---|---|---|
 | 1 | Duplicate command | A resent command is skipped and counted once |
@@ -226,3 +225,27 @@ The full output is in `examples/sample_output.json`.
 
 Tests 1–9 use the sample data, 10–15 and 18–19 use small made-up inputs,
 16–17 check the whole tool, and 20 checks the command line.
+
+## 11. Alternatives considered
+
+There's more than one reasonable way to model this problem. These are the
+main options I weighed.
+
+| Approach | Pros | Cons |
+|---|---|---|
+| **Last message wins:** take each command's status from the newest message to arrive | Simplest to build | Wrong under late and out-of-order messages: a late message can bring a replaced command back, and an old reading that arrives late counts as the latest |
+| **Site-level desired vs. actual:** compare the limit the site should be under with what the meter shows, and nothing else | Very simple; one answer for the operator | Loses each command's story (picked up, accepted, applied, replaced), so the operator can't see why |
+| **One combined status:** fold compliance into the status (for example, `violating`) | One field to read | The status jumps back and forth as power changes, and overwrites the fact that the command worked (D13) |
+| **Per-command history with forward-only statuses, plus a live compliance answer** (chosen) | Correct with duplicates, late, and out-of-order messages; shows both the history and what's happening now; easy to test | More to explain than the simplest options |
+
+**Why I chose the last one:** the sample data is built around messy
+messages: duplicates, a disconnect, late and out-of-order arrivals, and a
+replaced command. The chosen approach handles every one of them correctly
+(section 10), while keeping the simple "what's the limit, and is the site
+following it?" answer at the top of the output. It's the best fit for this
+problem, not the simplest model.
+
+Two refinements I'd consider next, rather than different models: confirming
+over a time window instead of a single reading, and processing live data as
+it arrives instead of replaying a file. Both are in the README under "What I
+Would Do Next."

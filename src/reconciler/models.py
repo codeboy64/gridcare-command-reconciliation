@@ -17,7 +17,7 @@ from enum import StrEnum
 
 
 class Status(StrEnum):
-    """Command statuses (section 6)."""
+    """Command statuses (section 5)."""
 
     # The steps, in the order a command moves through them.
     RECEIVED = "received"
