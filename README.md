@@ -47,8 +47,6 @@ git clone https://github.com/codeboy64/gridcare-command-reconciliation.git
 cd gridcare-command-reconciliation
 ```
 
-If you received a zip file instead, unzip it and `cd` into the folder.
-
 ### 3. Create a virtual environment and install
 
 ```bash
@@ -92,11 +90,7 @@ Other options (see `python -m reconciler --help`):
 pytest
 ```
 
-22 tests: one for each trap in the sample data, one for each rule, a test
-that shuffles the input and checks the output doesn't change, a test that
-checks the full sample output, the two documented edge cases (a replacement
-ending early, and overlapping commands), and the command line's error
-handling. The list is in
+The list is in
 [DESIGN.md, section 10](DESIGN.md#10-tests).
 
 ## Example output
@@ -124,96 +118,31 @@ The full output, with each command's history, every meter reading, and the
 skipped duplicates, is in
 [examples/sample_output.json](examples/sample_output.json).
 
-## How it works
-
-Each command gets two answers:
-
-- **Status:** how far the command got: `received` → `picked_up` →
-  `accepted` → `applied` → `confirmed`, or it ends as `replaced` or
-  `expired`. A status only moves forward, so a late or repeated message can
-  never move it back.
-- **Compliance:** whether the site is following the active command right
-  now, based on the latest meter reading: `compliant`, `ramping_down`,
-  `not_compliant`, or `unknown`.
-
-The rules that are always true, whatever the input (for example, "every
-message is accounted for" and "at most one command is active"), are listed
-with the tests that check them in [DESIGN.md, section 7](DESIGN.md#7-invariants).
-
-The main decisions:
-
-- **The controller saying "applied" isn't proof.** A command is only
-  `confirmed` once a meter reading, taken after it was applied, shows the
-  site under the target.
-- **Order by when things happened, not when they arrived.** A reading taken
-  at 14:01 that arrives at 14:18 doesn't count as the latest reading.
-- **A replacement takes over when the controller applies it**, not when
-  GridCARE sends it. Until then the old command is still active and the new
-  one shows as `replacement_pending`.
-- **"Unknown" is better than a guess.** If the latest reading is more than 5
-  minutes old, or was taken before the active command was applied,
-  compliance is `unknown`.
-- **Every message is accounted for.** Each one shows up in a command's
-  history, in the readings list, or in the skipped or rejected list with a
-  reason.
-
-The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-reconciliation-steps):
-
-| File | What it does |
-|---|---|
-| `src/reconciler/models.py` | All the data shapes: statuses, the three kinds of message, the loaded scenario, settings, and what the tool works out. No logic |
-| `src/reconciler/loader.py` | Reads the file, rejects messages with missing fields, unreadable timestamps, unknown event types, or the wrong site (with a reason), and applies the "as of" cutoff |
-| `src/reconciler/reconcile.py` | The core logic: removes duplicates, sorts by time, moves statuses forward, handles replacement, works out compliance |
-| `src/reconciler/output.py` | Builds the JSON output |
-| `src/reconciler/__main__.py` | The command line |
-
-## Assumptions
-
-- One site and one controller per file, and one active command at a time.
-- The controller and meter clocks are correct.
-- While the controller is offline, it keeps following the last command it
-  applied. The output shows it as offline so the operator knows we can't
-  confirm that.
-- The 1% buffer, 2-minute slow-down window, and 5-minute limit are
-  reasonable starting values. They're settings, so they can be changed.
-
 ## What I Would Do Next
 
-Things I noticed but chose not to build, because they don't change what the
-operator sees for the sample data.
+1. **Settle two open rules with the Power Ops team.** When a replacement ends
+   early, the site goes back to baseline; when two unrelated commands overlap,
+   the most recently applied one wins. Going back to the old command, or "the
+   lower limit wins," would be safer for the grid. These are business rules,
+   so they should be confirmed, not assumed.
 
-**To confirm with the Power Ops team**
+2. **Alert only when an operator must act:** over the limit after the
+   slow-down window, compliance `unknown` for several minutes, or "applied but
+   never confirmed," which usually means site equipment didn't respond.
 
-- **When a replacement ends early.** If v2 replaces v1 but ends before v1
-  would have, the site goes back to baseline, not to v1, because a
-  replacement cancels the old command. Going back to v1 would be safer for
-  the grid, so I'd confirm the intended behavior.
-- **Overlapping commands** that don't replace each other. Today the most
-  recently applied one wins. I'd pick a proper rule, such as "the lower
-  limit wins," because it's the safer one.
-- **Real numbers for the settings,** based on how fast real sites respond
-  and how often real meters report.
+3. **Base the settings on real data.** Measure how fast sites ramp down and
+   how often meters report, and set the buffer and time limits per site.
 
-**Stronger checks**
+4. **Confirm over a time window, not one reading,** so one lucky reading
+   can't prove the site delivered.
 
-- **Confirmation over a time window.** Today one reading within the limit
-  confirms a command. Requiring the site to stay under the limit for a short
-  window would guard against one lucky reading.
-- **Stricter message checks.** Today each message is checked for missing
-  fields, unreadable timestamps, unknown event types, and the wrong site.
-  Next I'd check each field's type (for example, that `power_kw` is a number)
-  and that a command ends after it starts.
-- **Gaps in event IDs.** ctl-008 is missing. If event IDs are meant to be
-  numbered in order, warn when one is missing.
+5. **Run it on live data:** process messages as they arrive, save each
+   command's history so a restart can resume, and handle controller clocks
+   that drift (today I assume they're correct).
 
-**For production**
-
-- **Live data:** process messages as they arrive instead of from a file,
-  and store results in a database. The core logic already handles messages
-  one at a time in time order, so this is mostly a change at the edges.
-- **More than one site** per run.
-- **Alerts** when a site goes over its limit, compliance becomes
-  `unknown`, or the controller goes offline.
+6. **Track message delays and gaps.** One message in the sample arrived 9
+   minutes late and an event ID is missing. Tracking these per controller
+   would catch network or controller problems early.
 
 ## How I Used AI
 
