@@ -228,8 +228,7 @@ Tests 1–9 use the sample data, 10–15 and 18–19 use small made-up inputs,
 
 ## 11. Alternatives considered
 
-There's more than one reasonable way to model this problem. These are the
-main options I weighed.
+These are the main options I weighed.
 
 | Approach | Pros | Cons |
 |---|---|---|
