@@ -15,6 +15,8 @@ What it does, in order (steps 3 to 10 of section 8 in DESIGN.md):
 output.py turns the result into JSON.
 """
 
+from datetime import datetime
+
 from .models import (
     CONNECTION_EVENTS,
     EVENT_TO_STEP,
@@ -32,8 +34,8 @@ from .models import (
 
 
 def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
-    skipped = []   # duplicates, with the reason
-    warnings = []  # anything odd the operator should know about
+    skipped: list[dict] = []   # duplicates, with the reason
+    warnings: list[str] = []   # anything odd the operator should know about
 
     # Step 3: remove duplicates (D7).
     commands = drop_duplicate_commands(scenario.commands, skipped, warnings)
@@ -41,7 +43,7 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
     readings = drop_duplicate_readings(scenario.readings, skipped)
 
     # One CommandState per command, each starting at "received".
-    states = {}
+    states: dict[str, CommandState] = {}  # key -> tracking card
     for command in commands:
         state = CommandState(key=command.idempotency_key, command=command)
         state.history.append({"at": command.received_at,
@@ -89,7 +91,8 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
 
     # Step 9: the active command (D12).
     active = pick_active(states, scenario.as_of)
-    # A command waiting to replace the active one (D5), e.g. v2 accepted but not applied.
+    # Is a change coming? A command that replaces the active one but isn't
+    # applied yet (D5). E.g. at 14:13: active = v1 (now), pending = v2 (next).
     replacement_pending = None
     if active is not None:
         for state in states.values():
@@ -129,7 +132,8 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
 # --- Step 3: duplicates (D7) -----------------------------------------------
 
 
-def drop_duplicate_commands(commands, skipped, warnings):
+def drop_duplicate_commands(commands: list[Command], skipped: list[dict],
+                            warnings: list[str]) -> list[Command]:
     """Same key + same content = one command. Same key + different = keep first, warn."""
     kept = {}
     # Sort by arrival so "first" means first to arrive, not first in the file.
@@ -157,7 +161,8 @@ def same_content(a: Command, b: Command) -> bool:
             and a.replaces_idempotency_key == b.replaces_idempotency_key)
 
 
-def drop_duplicate_events(events, skipped):
+def drop_duplicate_events(events: list[ControllerEvent],
+                          skipped: list[dict]) -> list[ControllerEvent]:
     """Keep the first copy of each event ID to arrive."""
     kept = {}
     # Sort by arrival so "first" means first to arrive, not first in the file.
@@ -171,7 +176,8 @@ def drop_duplicate_events(events, skipped):
     return list(kept.values())
 
 
-def drop_duplicate_readings(readings, skipped):
+def drop_duplicate_readings(readings: list[Reading],
+                            skipped: list[dict]) -> list[Reading]:
     """Keep the first copy of each measurement ID to arrive."""
     kept = {}
     # Sort by arrival so "first" means first to arrive, not first in the file.
@@ -188,7 +194,7 @@ def drop_duplicate_readings(readings, skipped):
 # --- Step 4: ordering (D6) --------------------------------------------------
 
 
-def when_it_happened(item):
+def when_it_happened(item: ControllerEvent | Reading) -> tuple:
     """Sort key: time it happened, then events before readings, then ID.
 
     The last two only break ties, so the order never depends on how the
@@ -202,7 +208,8 @@ def when_it_happened(item):
 # --- Steps 5 and 6: controller events (section 7, D5, D11) -----------------
 
 
-def apply_command_event(event: ControllerEvent, states, warnings):
+def apply_command_event(event: ControllerEvent, states: dict[str, CommandState],
+                        warnings: list[str]) -> None:
     """Move the command's status forward, or note that the event changed nothing."""
     state = states.get(event.command_ref)
     if state is None:
@@ -233,7 +240,8 @@ def apply_command_event(event: ControllerEvent, states, warnings):
         replace_old_command(state, event, states)
 
 
-def replace_old_command(new_state: CommandState, event, states):
+def replace_old_command(new_state: CommandState, event: ControllerEvent,
+                        states: dict[str, CommandState]) -> None:
     """When a replacement is applied, the command it replaces becomes replaced (D5)."""
     old_state = states.get(new_state.command.replaces_idempotency_key)
     if old_state is None or old_state.has_ended:
@@ -251,7 +259,8 @@ def replace_old_command(new_state: CommandState, event, states):
 # --- Step 7: confirmation (D1, D2) -----------------------------------------
 
 
-def check_confirmation(reading: Reading, states, settings, confirmed_by):
+def check_confirmation(reading: Reading, states: dict[str, CommandState],
+                       settings: Settings, confirmed_by: dict[str, str]) -> None:
     """A reading taken after "applied" and within the limit confirms the command."""
     for state in states.values():
         if state.status != Status.APPLIED:
@@ -277,7 +286,7 @@ def power_limit(command: Command, settings: Settings) -> float:
 # --- Steps 9 and 10: active command and compliance (D12, D13) --------------
 
 
-def pick_active(states, as_of):
+def pick_active(states: dict[str, CommandState], as_of: datetime) -> CommandState | None:
     """The applied or confirmed command that's already in effect."""
     active = None
     for state in states.values():
@@ -293,7 +302,8 @@ def pick_active(states, as_of):
     return active
 
 
-def check_compliance(active: CommandState, latest: Reading | None, as_of, settings):
+def check_compliance(active: CommandState, latest: Reading | None, as_of: datetime,
+                     settings: Settings) -> tuple[Compliance, str]:
     """Returns (compliance, reason) for the active command."""
     target = active.command.target_max_power_kw
 
@@ -323,7 +333,8 @@ def check_compliance(active: CommandState, latest: Reading | None, as_of, settin
 # --- Notes for the readings list in the output --------------------------------
 
 
-def notes_for_readings(readings, latest, confirmed_by):
+def notes_for_readings(readings: list[Reading], latest: Reading | None,
+                       confirmed_by: dict[str, str]) -> dict[str, list[str]]:
     """A short note per reading saying how it was used."""
     notes = {}
     for reading in readings:

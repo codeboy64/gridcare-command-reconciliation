@@ -15,6 +15,7 @@ These are steps 1 and 2 of section 8 in DESIGN.md.
 """
 
 import json
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -29,7 +30,7 @@ class ScenarioFileError(Exception):
     """The whole file can't be used: can't be read, not JSON, or no site details."""
 
 
-def load_scenario(path, as_of=None) -> Scenario:
+def load_scenario(path: str | Path, as_of: datetime | None = None) -> Scenario:
     """Read the file. `as_of` overrides the file's own "as_of" time."""
     try:
         data = json.loads(Path(path).read_text())
@@ -40,7 +41,7 @@ def load_scenario(path, as_of=None) -> Scenario:
     return build_scenario(data, as_of)
 
 
-def build_scenario(data, as_of=None) -> Scenario:
+def build_scenario(data: dict, as_of: datetime | None = None) -> Scenario:
     try:
         site = data["site"]
         site_id, controller_id = site["site_id"], site["controller_id"]
@@ -72,7 +73,8 @@ def build_scenario(data, as_of=None) -> Scenario:
     )
 
 
-def check_messages(records, check, id_field, site):
+def check_messages(records: list, check: Callable, id_field: str,
+                   site: dict) -> tuple[list, list[dict]]:
     """Run each message through its check. Keep the good ones, list the bad ones."""
     good, rejected = [], []
     for record in records:
@@ -89,7 +91,7 @@ def check_messages(records, check, id_field, site):
 # timestamps can be read.
 
 
-def check_command(record, site) -> Command:
+def check_command(record: dict, site: dict) -> Command:
     require(record, ["request_id", "idempotency_key", "site_id", "controller_id",
                      "received_at", "target_max_power_kw", "effective_at", "expires_at"])
     if record["site_id"] != site["site_id"] or record["controller_id"] != site["controller_id"]:
@@ -105,7 +107,7 @@ def check_command(record, site) -> Command:
     )
 
 
-def check_event(record, site) -> ControllerEvent:
+def check_event(record: dict, site: dict) -> ControllerEvent:
     require(record, ["event_id", "event_type", "controller_id", "occurred_at", "received_at"])
     if record["controller_id"] != site["controller_id"]:
         raise InvalidMessage("for a different controller")
@@ -123,7 +125,7 @@ def check_event(record, site) -> ControllerEvent:
     )
 
 
-def check_reading(record, site) -> Reading:
+def check_reading(record: dict, site: dict) -> Reading:
     require(record, ["measurement_id", "site_id", "observed_at", "received_at", "power_kw"])
     if record["site_id"] != site["site_id"]:
         raise InvalidMessage("for a different site")
@@ -138,7 +140,7 @@ def check_reading(record, site) -> Reading:
 # --- Two small helpers --------------------------------------------------------
 
 
-def require(record, fields):
+def require(record: dict, fields: list[str]) -> None:
     """The message must be an object with all these fields filled in."""
     if not isinstance(record, dict):
         raise InvalidMessage("message is not an object")
@@ -147,7 +149,7 @@ def require(record, fields):
         raise InvalidMessage(f"missing field(s): {', '.join(missing)}")
 
 
-def parse_time(value) -> datetime:
+def parse_time(value: str) -> datetime:
     """Turn '2026-08-12T14:00:00Z' into a datetime. It must have a timezone."""
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
