@@ -3,7 +3,7 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from .reconcile import CommandState, Result
+from .models import CommandState, Result
 
 
 def to_json_dict(result: Result) -> dict:

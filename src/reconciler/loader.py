@@ -15,11 +15,10 @@ These are steps 1 and 2 of section 8 in DESIGN.md.
 """
 
 import json
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .models import CONNECTION_EVENTS, EVENT_TO_STEP, Command, ControllerEvent, Reading
+from .models import CONNECTION_EVENTS, EVENT_TO_STEP, Command, ControllerEvent, Reading, Scenario
 
 
 class InvalidMessage(Exception):
@@ -28,20 +27,6 @@ class InvalidMessage(Exception):
 
 class ScenarioFileError(Exception):
     """The whole file can't be used: can't be read, not JSON, or no site details."""
-
-
-@dataclass
-class Scenario:
-    """Everything the tool needs, after checking and the "as of" cutoff."""
-
-    site_id: str
-    controller_id: str
-    baseline_power_kw: float
-    as_of: datetime
-    commands: list[Command]
-    events: list[ControllerEvent]
-    readings: list[Reading]
-    rejected: list[dict]
 
 
 def load_scenario(path, as_of=None) -> Scenario:

@@ -1,102 +1,73 @@
-"""The core logic: steps 3 to 10 of section 8 in DESIGN.md.
+"""The core logic: work out what's going on at the site.
 
-Takes a checked Scenario and works out each command's status, the
-controller's connection, and the active command's compliance.
+What it does, in order (steps 3 to 10 of section 8 in DESIGN.md):
+3. Removes duplicates (D7).
+4. Puts controller events and meter readings into one timeline, ordered by
+   when they happened, not when they arrived (D6).
+5-7. Walks through the timeline once. Controller events move a command's
+   status forward (never back). When a replacement is applied, the old
+   command becomes "replaced" (D5). A reading taken after "applied" and
+   within the limit makes the command "confirmed" (D1, D2).
+8. Marks commands past their end time as "expired" (D10).
+9. Picks the active command (D12).
+10. Works out compliance for the active command (D2, D3, D4, D13).
+
+output.py turns the result into JSON.
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-
-from .loader import Scenario
 from .models import (
     CONNECTION_EVENTS,
     EVENT_TO_STEP,
     STEP_ORDER,
     Command,
+    CommandState,
     Compliance,
     ControllerEvent,
     Reading,
+    Result,
+    Scenario,
     Settings,
     Status,
 )
 
 
-@dataclass
-class CommandState:
-    """Everything we know about one command as we walk through the messages."""
-
-    command: Command
-    status: Status = Status.RECEIVED
-    history: list[dict] = field(default_factory=list)
-    applied_at: datetime | None = None
-    replaced_at: datetime | None = None
-    replaced_by: str | None = None
-
-    @property
-    def key(self) -> str:
-        return self.command.idempotency_key
-
-    @property
-    def has_ended(self) -> bool:
-        return self.status in (Status.REPLACED, Status.EXPIRED)
-
-
-@dataclass
-class Result:
-    """What the tool found. output.py turns this into JSON."""
-
-    scenario: Scenario
-    settings: Settings
-    commands: list[CommandState]
-    controller_online: bool | None
-    controller_history: list[dict]
-    readings: list[Reading]
-    reading_notes: dict[str, list[str]]
-    active: CommandState | None
-    replacement_pending: str | None
-    latest_reading: Reading | None
-    compliance: Compliance | None
-    compliance_reason: str | None
-    skipped: list[dict]
-    warnings: list[str]
-
-
 def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
-    skipped: list[dict] = []
-    warnings: list[str] = []
+    skipped = []   # duplicates, with the reason
+    warnings = []  # anything odd the operator should know about
 
     # Step 3: remove duplicates (D7).
-    commands = _unique_commands(scenario.commands, skipped, warnings)
-    events = _unique_by_id(scenario.events, "event_id", "event", skipped, warnings)
-    readings = _unique_by_id(
-        scenario.readings, "measurement_id", "measurement", skipped, warnings)
+    commands = drop_duplicate_commands(scenario.commands, skipped, warnings)
+    events = drop_duplicate_events(scenario.events, skipped)
+    readings = drop_duplicate_readings(scenario.readings, skipped)
 
-    states = {c.idempotency_key: CommandState(c) for c in commands}
+    # One CommandState per command, each starting at "received".
+    states = {}
+    for command in commands:
+        state = CommandState(key=command.idempotency_key, command=command)
+        state.history.append({"at": command.received_at,
+                              "status": Status.RECEIVED,
+                              "source": command.request_id})
+        states[state.key] = state
+
+    # Sanity check: if a command says it replaces another one, we should have
+    # that other one. If not (e.g. v2 replaces v1 but v1 never arrived),
+    # warn the operator, since something may have been lost.
     for state in states.values():
-        state.history.append({
-            "at": state.command.received_at,
-            "status": Status.RECEIVED,
-            "source": state.command.request_id,
-        })
-    for state in states.values():
-        replaced = state.command.replaces_idempotency_key
-        if replaced is not None and replaced not in states:
-            warnings.append(
-                f"{state.key} replaces {replaced}, which was never received")
+        old_key = state.command.replaces_idempotency_key
+        if old_key is not None and old_key not in states:
+            warnings.append(f"{state.key} replaces {old_key}, which was never received")
 
-    # Step 4: put events and readings in order of when they happened (D6).
-    # Ties are broken by kind and ID, so the result never depends on the
-    # order messages arrived in.
-    timeline = sorted(events + readings, key=_when)
+    # Step 4: one timeline of events and readings, in the order they happened.
+    timeline = sorted(events + readings, key=when_it_happened)
 
-    # Steps 5 to 7: walk through everything in time order.
-    controller_online: bool | None = None
-    controller_history: list[dict] = []
-    confirmed_by: dict[str, str] = {}  # measurement_id -> command key
+    # Steps 5 to 7: walk through the timeline once.
+    controller_online = None
+    controller_history = []
+    confirmed_by = {}  # measurement_id -> key of the command it confirmed
 
     for item in timeline:
         if isinstance(item, Reading):
-            _check_confirmation(item, states, settings, confirmed_by)
+            check_confirmation(item, states, settings, confirmed_by)
         elif item.event_type in CONNECTION_EVENTS:
             controller_online = item.event_type == "controller_connected"
             controller_history.append({
@@ -105,32 +76,29 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
                 "source": item.event_id,
             })
         else:
-            _apply_command_event(item, states, warnings)
+            apply_command_event(item, states, warnings)
 
-    # Step 8: check expiry (D10).
+    # Step 8: commands past their end time are expired (D10).
     for state in states.values():
         if not state.has_ended and scenario.as_of >= state.command.expires_at:
             state.status = Status.EXPIRED
-            state.history.append({
-                "at": state.command.expires_at,
-                "status": Status.EXPIRED,
-                "source": "expires_at",
-            })
+            state.history.append({"at": state.command.expires_at,
+                                  "status": Status.EXPIRED,
+                                  "source": "expires_at"})
 
-    # Step 9: pick the active command (D12).
-    active = _pick_active(states, scenario.as_of)
+    # Step 9: the active command (D12).
+    active = pick_active(states, scenario.as_of)
     replacement_pending = None
     if active is not None:
         for state in states.values():
-            if (state.command.replaces_idempotency_key == active.key
-                    and not state.has_ended):
+            if state.command.replaces_idempotency_key == active.key and not state.has_ended:
                 replacement_pending = state.key
 
-    # Step 10: compliance for the active command (D2, D3, D4, D13).
+    # Step 10: compliance for the active command (D13).
     latest = max(readings, key=lambda r: r.observed_at, default=None)
-    compliance, reason = (None, None)
+    compliance, compliance_reason = None, None
     if active is not None:
-        compliance, reason = _compliance(active, latest, scenario.as_of, settings)
+        compliance, compliance_reason = check_compliance(active, latest, scenario.as_of, settings)
 
     for state in states.values():
         state.history.sort(key=lambda entry: entry["at"])
@@ -142,156 +110,147 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
         controller_online=controller_online,
         controller_history=controller_history,
         readings=sorted(readings, key=lambda r: r.observed_at),
-        reading_notes=_reading_notes(readings, latest, confirmed_by),
+        reading_notes=notes_for_readings(readings, latest, confirmed_by),
         active=active,
         replacement_pending=replacement_pending,
         latest_reading=latest,
         compliance=compliance,
-        compliance_reason=reason,
+        compliance_reason=compliance_reason,
         skipped=skipped,
         warnings=warnings,
     )
 
 
-def _when(item):
-    """Sort key: time it happened, then events before readings, then ID."""
+# --- Step 3: duplicates (D7) -----------------------------------------------
+
+
+def drop_duplicate_commands(commands, skipped, warnings):
+    """Same key + same content = one command. Same key + different = keep first, warn."""
+    kept = {}
+    # Sort by arrival so "first" means first to arrive, not first in the file.
+    for command in sorted(commands, key=lambda c: (c.received_at, c.request_id)):
+        first = kept.get(command.idempotency_key)
+        if first is None:
+            kept[command.idempotency_key] = command
+        elif same_content(first, command):
+            skipped.append({"source": command.request_id,
+                            "reason": f"duplicate of {first.request_id} (same key, same content)"})
+        else:
+            skipped.append({"source": command.request_id,
+                            "reason": f"conflicts with {first.request_id} (same key, "
+                                      f"different content); kept {first.request_id}"})
+            warnings.append(f"{command.request_id} has the same key as {first.request_id} "
+                            f"but different content; kept {first.request_id}")
+    return list(kept.values())
+
+
+def same_content(a: Command, b: Command) -> bool:
+    return (a.target_max_power_kw == b.target_max_power_kw
+            and a.effective_at == b.effective_at
+            and a.expires_at == b.expires_at
+            and a.replaces_idempotency_key == b.replaces_idempotency_key)
+
+
+def drop_duplicate_events(events, skipped):
+    """Keep the first copy of each event ID to arrive."""
+    kept = {}
+    # Sort by arrival so "first" means first to arrive, not first in the file.
+    for event in sorted(events, key=lambda e: (e.received_at, e.event_id)):
+        if event.event_id in kept:
+            skipped.append({"source": event.event_id,
+                            "reason": f"duplicate event ID (second copy, received "
+                                      f"{event.received_at:%H:%M:%S})"})
+        else:
+            kept[event.event_id] = event
+    return list(kept.values())
+
+
+def drop_duplicate_readings(readings, skipped):
+    """Keep the first copy of each measurement ID to arrive."""
+    kept = {}
+    # Sort by arrival so "first" means first to arrive, not first in the file.
+    for reading in sorted(readings, key=lambda r: (r.received_at, r.measurement_id)):
+        if reading.measurement_id in kept:
+            skipped.append({"source": reading.measurement_id,
+                            "reason": f"duplicate measurement ID (second copy, received "
+                                      f"{reading.received_at:%H:%M:%S})"})
+        else:
+            kept[reading.measurement_id] = reading
+    return list(kept.values())
+
+
+# --- Step 4: ordering (D6) --------------------------------------------------
+
+
+def when_it_happened(item):
+    """Sort key: time it happened, then events before readings, then ID.
+
+    The last two only break ties, so the order never depends on how the
+    input file was arranged.
+    """
     if isinstance(item, Reading):
         return (item.observed_at, 1, item.measurement_id)
     return (item.occurred_at, 0, item.event_id)
 
 
-# --- Step 3: duplicates ---------------------------------------------------
+# --- Steps 5 and 6: controller events (section 7, D5, D11) -----------------
 
 
-def _unique_commands(commands, skipped, warnings) -> list[Command]:
-    """Same key + same content = one command. Same key + different = warn."""
-    kept: dict[str, Command] = {}
-    for command in sorted(commands, key=lambda c: (c.received_at, c.request_id)):
-        first = kept.get(command.idempotency_key)
-        if first is None:
-            kept[command.idempotency_key] = command
-        elif _same_content(first, command):
-            skipped.append({
-                "source": command.request_id,
-                "reason": f"duplicate of {first.request_id} (same key, same content)",
-            })
-        else:
-            skipped.append({
-                "source": command.request_id,
-                "reason": f"conflicts with {first.request_id} (same key, "
-                          f"different content); kept {first.request_id}",
-            })
-            warnings.append(
-                f"{command.request_id} has the same key as {first.request_id} "
-                f"but different content; kept {first.request_id}")
-    return list(kept.values())
-
-
-def _same_content(a: Command, b: Command) -> bool:
-    return (a.target_max_power_kw, a.effective_at, a.expires_at,
-            a.replaces_idempotency_key) == (
-            b.target_max_power_kw, b.effective_at, b.expires_at,
-            b.replaces_idempotency_key)
-
-
-def _unique_by_id(items, id_field, label, skipped, warnings):
-    """Keep the first copy of each event or reading ID to arrive."""
-    kept: dict[str, object] = {}
-    for item in sorted(items, key=lambda i: (i.received_at, getattr(i, id_field))):
-        item_id = getattr(item, id_field)
-        first = kept.get(item_id)
-        if first is None:
-            kept[item_id] = item
-            continue
-        skipped.append({
-            "source": item_id,
-            "reason": f"duplicate {label} ID (second copy, received "
-                      f"{item.received_at:%H:%M:%S})",
-        })
-        # Compare everything except when it arrived.
-        if _without_received(first) != _without_received(item):
-            warnings.append(
-                f"two copies of {item_id} have different content; kept the first")
-    return list(kept.values())
-
-
-def _without_received(item):
-    values = dict(vars(item))
-    values.pop("received_at")
-    return values
-
-
-# --- Steps 5 and 6: controller events ---------------------------------------
-
-
-def _apply_command_event(event: ControllerEvent, states, warnings) -> None:
-    """Move a command's status forward, or note that the event changed nothing."""
+def apply_command_event(event: ControllerEvent, states, warnings):
+    """Move the command's status forward, or note that the event changed nothing."""
     state = states.get(event.command_ref)
     if state is None:
-        warnings.append(
-            f"{event.event_id} refers to {event.command_ref}, "
-            f"which was never received")
+        warnings.append(f"{event.event_id} refers to {event.command_ref}, which was never received")
         return
 
-    step = EVENT_TO_STEP[event.event_type]
-    delay = event.received_at - event.occurred_at
+    step = EVENT_TO_STEP[event.event_type]   # e.g. command_applied -> applied
+    arrived_after = int((event.received_at - event.occurred_at).total_seconds())
 
-    if state.has_ended:
-        state.history.append(_no_change(
-            event, f"{event.event_type}, no change: command already "
-                   f"{state.status}", delay))
-        return
-    if STEP_ORDER[step] <= STEP_ORDER[state.status]:
-        state.history.append(_no_change(
-            event, f"{event.event_type}, no change: already {state.status}", delay))
+    # Already ended, or already at this step or past it: history only.
+    if state.has_ended or STEP_ORDER[step] <= STEP_ORDER[state.status]:
+        state.history.append({
+            "at": event.occurred_at,
+            "source": event.event_id,
+            "note": f"{event.event_type}, no change: already {state.status}",
+            "arrived_after_seconds": arrived_after,
+        })
         return
 
-    # The status moves forward.
+    # Otherwise the status moves forward.
     state.status = step
-    state.history.append(
-        {"at": event.occurred_at, "status": step, "source": event.event_id})
+    state.history.append({"at": event.occurred_at, "status": step, "source": event.event_id})
 
-    if step is Status.APPLIED:
+    if step == Status.APPLIED:
         state.applied_at = event.occurred_at
-        _replace_old_command(state, event, states)
+        replace_old_command(state, event, states)
 
 
-def _replace_old_command(new: CommandState, event, states) -> None:
-    """When a replacement is applied, the old command becomes replaced (D5)."""
-    old = states.get(new.command.replaces_idempotency_key)
-    if old is None or old.has_ended:
+def replace_old_command(new_state: CommandState, event, states):
+    """When a replacement is applied, the command it replaces becomes replaced (D5)."""
+    old_state = states.get(new_state.command.replaces_idempotency_key)
+    if old_state is None or old_state.has_ended:
         return
-    old.status = Status.REPLACED
-    old.replaced_at = event.occurred_at
-    old.replaced_by = new.key
-    old.history.append({
+    old_state.status = Status.REPLACED
+    old_state.replaced_by = new_state.key
+    old_state.history.append({
         "at": event.occurred_at,
         "status": Status.REPLACED,
         "source": event.event_id,
-        "note": f"replaced by {new.key}",
+        "note": f"replaced by {new_state.key}",
     })
 
 
-def _no_change(event, note, delay: timedelta) -> dict:
-    return {
-        "at": event.occurred_at,
-        "source": event.event_id,
-        "note": note,
-        "arrived_after_seconds": int(delay.total_seconds()),
-    }
+# --- Step 7: confirmation (D1, D2) -----------------------------------------
 
 
-# --- Step 7: confirmation ---------------------------------------------------
-
-
-def _check_confirmation(reading, states, settings, confirmed_by) -> None:
-    """A reading taken after "applied" and within the limit confirms it (D1)."""
+def check_confirmation(reading: Reading, states, settings, confirmed_by):
+    """A reading taken after "applied" and within the limit confirms the command."""
     for state in states.values():
-        if state.status is not Status.APPLIED:
-            continue
+        if state.status != Status.APPLIED:
+            continue  # only an applied command can become confirmed
         if reading.observed_at < state.applied_at:
-            continue
-        if reading.power_kw <= _limit(state.command, settings):
+            continue  # taken before the command was applied
+        if reading.power_kw <= power_limit(state.command, settings):
             state.status = Status.CONFIRMED
             state.history.append({
                 "at": reading.observed_at,
@@ -302,57 +261,59 @@ def _check_confirmation(reading, states, settings, confirmed_by) -> None:
             confirmed_by[reading.measurement_id] = state.key
 
 
-def _limit(command: Command, settings: Settings) -> float:
+def power_limit(command: Command, settings: Settings) -> float:
+    """The target plus the buffer, e.g. 8,000 kW + 1% = 8,080 kW (D2)."""
     return command.target_max_power_kw * (1 + settings.tolerance_percent / 100)
 
 
-# --- Steps 9 and 10: active command and compliance --------------------------
+# --- Steps 9 and 10: active command and compliance (D12, D13) --------------
 
 
-def _pick_active(states, as_of) -> CommandState | None:
-    """Applied or confirmed, not ended, and already in effect."""
-    candidates = [
-        s for s in states.values()
-        if s.status in (Status.APPLIED, Status.CONFIRMED)
-        and s.command.effective_at <= as_of
-    ]
-    return max(candidates, key=lambda s: s.applied_at, default=None)
+def pick_active(states, as_of):
+    """The applied or confirmed command that's already in effect."""
+    active = None
+    for state in states.values():
+        if state.status not in (Status.APPLIED, Status.CONFIRMED):
+            continue
+        if state.command.effective_at > as_of:
+            continue  # not in effect yet
+        if active is None or state.applied_at > active.applied_at:
+            active = state
+    return active
 
 
-def _compliance(active: CommandState, latest: Reading | None, as_of, settings):
+def check_compliance(active: CommandState, latest: Reading | None, as_of, settings):
+    """Returns (compliance, reason) for the active command."""
     target = active.command.target_max_power_kw
+
     if latest is None:
         return Compliance.UNKNOWN, "no meter readings"
-
     age = (as_of - latest.observed_at).total_seconds()
     if age > settings.max_reading_age_seconds:
-        return Compliance.UNKNOWN, (
-            f"latest reading is {age:.0f} seconds old "
-            f"(limit {settings.max_reading_age_seconds})")
+        return Compliance.UNKNOWN, (f"latest reading is {age:.0f} seconds old "
+                                    f"(limit {settings.max_reading_age_seconds})")
     if latest.observed_at < active.applied_at:
         return Compliance.UNKNOWN, "no reading since the command was applied"
 
     power = latest.power_kw
-    if power <= _limit(active.command, settings):
-        return Compliance.COMPLIANT, (
-            f"{power:,.0f} kW is within {settings.tolerance_percent:g}% "
-            f"of the {target:,.0f} kW target")
+    if power <= power_limit(active.command, settings):
+        return Compliance.COMPLIANT, (f"{power:,.0f} kW is within {settings.tolerance_percent:g}% "
+                                      f"of the {target:,.0f} kW target")
 
     since_applied = (latest.observed_at - active.applied_at).total_seconds()
     if since_applied <= settings.ramp_down_seconds:
-        return Compliance.RAMPING_DOWN, (
-            f"{power:,.0f} kW is over the {target:,.0f} kW target, "
-            f"{since_applied:.0f} seconds after applied "
-            f"(allowed {settings.ramp_down_seconds})")
-    return Compliance.NOT_COMPLIANT, (
-        f"{power:,.0f} kW is over the {target:,.0f} kW target")
+        return Compliance.RAMPING_DOWN, (f"{power:,.0f} kW is over the {target:,.0f} kW target, "
+                                         f"{since_applied:.0f} seconds after applied "
+                                         f"(allowed {settings.ramp_down_seconds})")
+    return Compliance.NOT_COMPLIANT, f"{power:,.0f} kW is over the {target:,.0f} kW target"
 
 
-# --- Notes for the readings list ---------------------------------------------
+# --- Notes for the readings list in the output --------------------------------
 
 
-def _reading_notes(readings, latest, confirmed_by) -> dict[str, list[str]]:
-    notes: dict[str, list[str]] = {}
+def notes_for_readings(readings, latest, confirmed_by):
+    """A short note per reading saying how it was used."""
+    notes = {}
     for reading in readings:
         reading_notes = []
         if reading.measurement_id in confirmed_by:

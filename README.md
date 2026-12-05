@@ -155,9 +155,9 @@ The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-rules-for-
 
 | File | What it does |
 |---|---|
-| `src/reconciler/models.py` | The data shapes, statuses, and settings |
+| `src/reconciler/models.py` | All the data shapes: statuses, the three kinds of message, the loaded scenario, settings, and what the tool works out. No logic |
 | `src/reconciler/loader.py` | Reads the file, rejects messages with missing fields, unreadable timestamps, unknown event types, or the wrong site (with a reason), and applies the "as of" cutoff |
-| `src/reconciler/reconcile.py` | Removes duplicates, sorts by time, moves statuses forward, handles replacement, works out compliance |
+| `src/reconciler/reconcile.py` | The core logic: removes duplicates, sorts by time, moves statuses forward, handles replacement, works out compliance |
 | `src/reconciler/output.py` | Builds the JSON output |
 | `src/reconciler/__main__.py` | The command line |
 

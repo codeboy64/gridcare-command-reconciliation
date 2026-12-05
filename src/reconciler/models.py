@@ -1,8 +1,19 @@
-"""The shapes of the data the tool works with."""
+"""The shapes of the data the tool works with. The logic lives elsewhere.
 
-from dataclasses import dataclass
+Sections:
+- Statuses and compliance
+- The three kinds of message (as read from the file)
+- The scenario after loading
+- Settings
+- What we work out (reconcile.py fills these in)
+"""
+
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+
+
+# --- Statuses and compliance -------------------------------------------------
 
 
 class Status(StrEnum):
@@ -49,6 +60,9 @@ class Compliance(StrEnum):
     UNKNOWN = "unknown"
 
 
+# --- The three kinds of message (as read from the file) ----------------------
+
+
 @dataclass(frozen=True)
 class Command:
     """A request from GridCARE to cap the site's power for a while."""
@@ -83,6 +97,26 @@ class Reading:
     power_kw: float
 
 
+# --- The scenario after loading ---------------------------------------------
+
+
+@dataclass
+class Scenario:
+    """Everything the tool needs, after checking and the "as of" cutoff."""
+
+    site_id: str
+    controller_id: str
+    baseline_power_kw: float
+    as_of: datetime
+    commands: list[Command]
+    events: list[ControllerEvent]
+    readings: list[Reading]
+    rejected: list[dict]
+
+
+# --- Settings ----------------------------------------------------------------
+
+
 @dataclass(frozen=True)
 class Settings:
     """The adjustable numbers (D2, D3, D4)."""
@@ -90,3 +124,42 @@ class Settings:
     tolerance_percent: float = 1.0
     ramp_down_seconds: int = 120
     max_reading_age_seconds: int = 300
+
+
+# --- What we work out (reconcile.py fills these in) --------------------------
+
+
+@dataclass
+class CommandState:
+    """What we know about one command so far."""
+
+    key: str  # the command's idempotency key, e.g. "...:v1"
+    command: Command
+    status: Status = Status.RECEIVED
+    history: list[dict] = field(default_factory=list)
+    applied_at: datetime | None = None
+    replaced_by: str | None = None
+
+    @property
+    def has_ended(self) -> bool:
+        return self.status in (Status.REPLACED, Status.EXPIRED)
+
+
+@dataclass
+class Result:
+    """Everything the tool found. output.py turns this into JSON."""
+
+    scenario: Scenario
+    settings: Settings
+    commands: list[CommandState]
+    controller_online: bool | None
+    controller_history: list[dict]
+    readings: list[Reading]
+    reading_notes: dict[str, list[str]]
+    active: CommandState | None
+    replacement_pending: str | None
+    latest_reading: Reading | None
+    compliance: Compliance | None
+    compliance_reason: str | None
+    skipped: list[dict]
+    warnings: list[str]
