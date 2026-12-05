@@ -257,7 +257,7 @@ def check_confirmation(reading: Reading, states, settings, confirmed_by):
         if state.status != Status.APPLIED:
             continue  # only an applied command can become confirmed
         if reading.observed_at < state.applied_at:
-            continue  # taken before the command was applied
+            continue  # meter reading was taken before the command was applied
         if reading.power_kw <= power_limit(state.command, settings):
             state.status = Status.CONFIRMED
             state.history.append({
