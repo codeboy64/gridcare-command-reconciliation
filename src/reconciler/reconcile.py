@@ -49,9 +49,7 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
                               "source": command.request_id})
         states[state.key] = state
 
-    # Sanity check: if a command says it replaces another one, we should have
-    # that other one. If not (e.g. v2 replaces v1 but v1 never arrived),
-    # warn the operator, since something may have been lost.
+    # Warn if a command replaces one we never received (something may be lost).
     for state in states.values():
         old_key = state.command.replaces_idempotency_key
         if old_key is not None and old_key not in states:
@@ -67,8 +65,10 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
 
     for item in timeline:
         if isinstance(item, Reading):
+            # A reading may confirm an applied command.
             check_confirmation(item, states, settings, confirmed_by)
         elif item.event_type in CONNECTION_EVENTS:
+            # Connected/disconnected: track whether the controller is online (D8).
             controller_online = item.event_type == "controller_connected"
             controller_history.append({
                 "at": item.occurred_at,
@@ -76,6 +76,7 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
                 "source": item.event_id,
             })
         else:
+            # Picked up / accepted / applied: move that command's status forward.
             apply_command_event(item, states, warnings)
 
     # Step 8: commands past their end time are expired (D10).
@@ -88,6 +89,7 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
 
     # Step 9: the active command (D12).
     active = pick_active(states, scenario.as_of)
+    # A command waiting to replace the active one (D5), e.g. v2 accepted but not applied.
     replacement_pending = None
     if active is not None:
         for state in states.values():
@@ -95,11 +97,14 @@ def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
                 replacement_pending = state.key
 
     # Step 10: compliance for the active command (D13).
+    # Latest by when it was taken, not when it arrived (D6).
     latest = max(readings, key=lambda r: r.observed_at, default=None)
     compliance, compliance_reason = None, None
     if active is not None:
         compliance, compliance_reason = check_compliance(active, latest, scenario.as_of, settings)
 
+    # Entries can be added out of order (e.g. "replaced" comes from another
+    # command's event), so sort each history by time before returning.
     for state in states.values():
         state.history.sort(key=lambda entry: entry["at"])
 
@@ -145,6 +150,7 @@ def drop_duplicate_commands(commands, skipped, warnings):
 
 
 def same_content(a: Command, b: Command) -> bool:
+    """Compare what the command asks for; request_id and received_at always differ."""
     return (a.target_max_power_kw == b.target_max_power_kw
             and a.effective_at == b.effective_at
             and a.expires_at == b.expires_at
@@ -204,9 +210,10 @@ def apply_command_event(event: ControllerEvent, states, warnings):
         return
 
     step = EVENT_TO_STEP[event.event_type]   # e.g. command_applied -> applied
-    arrived_after = int((event.received_at - event.occurred_at).total_seconds())
+    arrived_after = int((event.received_at - event.occurred_at).total_seconds())  # delay
 
-    # Already ended, or already at this step or past it: history only.
+    # The forward-only rule: if the command has ended, or is already at this
+    # step or past it, the event changes nothing and only goes in the history.
     if state.has_ended or STEP_ORDER[step] <= STEP_ORDER[state.status]:
         state.history.append({
             "at": event.occurred_at,
@@ -220,6 +227,7 @@ def apply_command_event(event: ControllerEvent, states, warnings):
     state.status = step
     state.history.append({"at": event.occurred_at, "status": step, "source": event.event_id})
 
+    # Applying a replacement retires the command it replaces (D5).
     if step == Status.APPLIED:
         state.applied_at = event.occurred_at
         replace_old_command(state, event, states)
@@ -229,7 +237,7 @@ def replace_old_command(new_state: CommandState, event, states):
     """When a replacement is applied, the command it replaces becomes replaced (D5)."""
     old_state = states.get(new_state.command.replaces_idempotency_key)
     if old_state is None or old_state.has_ended:
-        return
+        return  # replaces nothing, or the old one already ended
     old_state.status = Status.REPLACED
     old_state.replaced_by = new_state.key
     old_state.history.append({
@@ -273,10 +281,13 @@ def pick_active(states, as_of):
     """The applied or confirmed command that's already in effect."""
     active = None
     for state in states.values():
+        # 1. Must be applied (skips ones still on their way, or ended).
         if state.status not in (Status.APPLIED, Status.CONFIRMED):
             continue
+        # 2. Its start time must have arrived by as_of.
         if state.command.effective_at > as_of:
-            continue  # not in effect yet
+            continue
+        # 3. If two overlap (rare), take the most recently applied.
         if active is None or state.applied_at > active.applied_at:
             active = state
     return active
@@ -286,22 +297,23 @@ def check_compliance(active: CommandState, latest: Reading | None, as_of, settin
     """Returns (compliance, reason) for the active command."""
     target = active.command.target_max_power_kw
 
+    # Checked in order: first the reasons we can't tell, then the real answers.
     if latest is None:
         return Compliance.UNKNOWN, "no meter readings"
-    age = (as_of - latest.observed_at).total_seconds()
+    age = (as_of - latest.observed_at).total_seconds()  # D4
     if age > settings.max_reading_age_seconds:
         return Compliance.UNKNOWN, (f"latest reading is {age:.0f} seconds old "
                                     f"(limit {settings.max_reading_age_seconds})")
-    if latest.observed_at < active.applied_at:
+    if latest.observed_at < active.applied_at:  # reading is about the old limit
         return Compliance.UNKNOWN, "no reading since the command was applied"
 
     power = latest.power_kw
-    if power <= power_limit(active.command, settings):
+    if power <= power_limit(active.command, settings):  # D2
         return Compliance.COMPLIANT, (f"{power:,.0f} kW is within {settings.tolerance_percent:g}% "
                                       f"of the {target:,.0f} kW target")
 
     since_applied = (latest.observed_at - active.applied_at).total_seconds()
-    if since_applied <= settings.ramp_down_seconds:
+    if since_applied <= settings.ramp_down_seconds:  # still slowing down (D3)
         return Compliance.RAMPING_DOWN, (f"{power:,.0f} kW is over the {target:,.0f} kW target, "
                                          f"{since_applied:.0f} seconds after applied "
                                          f"(allowed {settings.ramp_down_seconds})")
