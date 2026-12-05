@@ -80,3 +80,39 @@ def small_scenario(readings: list[tuple[str, float]], as_of: str) -> dict:
             for i, (hms, kw) in enumerate(readings, start=1)
         ],
     }
+
+
+def add_command(data: dict, key: str, target_kw: float, effective: str, expires: str,
+                applied: str, replaces: str | None = None) -> None:
+    """Add a second command to a small_scenario, picked up, accepted, and applied.
+
+    Times are like "14:15:00". The command arrives a minute before it starts,
+    and the controller picks it up, accepts it, and applies it a few seconds
+    apart, ending at `applied`.
+    """
+    def at(hms: str) -> str:
+        return f"2026-08-12T{hms}Z"
+
+    def seconds_before(hms: str, seconds: int) -> str:
+        h, m, s = (int(x) for x in hms.split(":"))
+        total = h * 3600 + m * 60 + s - seconds
+        return f"{total // 3600:02}:{total % 3600 // 60:02}:{total % 60:02}"
+
+    command = {
+        "request_id": f"req-{key}", "idempotency_key": key,
+        "site_id": "site-1", "controller_id": "ctrl-1",
+        "received_at": at(seconds_before(effective, 60)),
+        "target_max_power_kw": target_kw,
+        "effective_at": at(effective), "expires_at": at(expires),
+    }
+    if replaces:
+        command["replaces_idempotency_key"] = replaces
+    data["command_requests"].append(command)
+    for event_type, seconds in (("command_retrieved", 30), ("command_accepted", 25),
+                                ("command_applied", 0)):
+        hms = seconds_before(applied, seconds)
+        data["controller_events"].append({
+            "event_id": f"{key}-{event_type}", "event_type": event_type,
+            "controller_id": "ctrl-1", "command_ref": key,
+            "occurred_at": at(hms), "received_at": at(hms),
+        })

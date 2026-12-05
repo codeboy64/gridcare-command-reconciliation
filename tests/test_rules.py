@@ -1,6 +1,6 @@
-"""Tests 10-15: the rules, with small made-up inputs (DESIGN.md section 10)."""
+"""Tests 10-15 and 18-19: the rules, with small made-up inputs (DESIGN.md section 10)."""
 
-from helpers import command, run, sample_data, small_scenario
+from helpers import add_command, command, run, sample_data, small_scenario
 
 
 def test_10_conflicting_duplicate_keeps_first_and_warns():
@@ -58,3 +58,23 @@ def test_15_broken_message_is_rejected_without_crashing():
     assert output["rejected"] == [
         {"source": "tm-001", "reason": "missing field(s): power_kw"}]
     assert output["active_command"]["compliance"] == "compliant"
+
+
+def test_18_replacement_that_ends_early_goes_back_to_baseline():
+    # v1: 8,000 kW until 14:30. v2 replaces it with 7,500 kW, but only until 14:20.
+    data = small_scenario([], as_of="14:22:00")
+    add_command(data, "cmd:v2", 7500, effective="14:15:00", expires="14:20:00",
+                applied="14:15:35", replaces="cmd:v1")
+    output = run(data)
+    assert command(output, "v1")["status"] == "replaced"   # v1 doesn't come back
+    assert command(output, "v2")["status"] == "expired"
+    assert output["active_command"] is None                # back to baseline
+
+
+def test_19_overlapping_commands_most_recently_applied_wins():
+    # Two unrelated commands (neither replaces the other), both applied.
+    data = small_scenario([], as_of="14:12:00")
+    add_command(data, "cmd:other", 7000, effective="14:10:00", expires="14:20:00",
+                applied="14:11:00")
+    output = run(data)
+    assert output["active_command"]["command_id"] == "cmd:other"

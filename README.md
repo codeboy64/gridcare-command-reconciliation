@@ -92,9 +92,11 @@ Other options (see `python -m reconciler --help`):
 pytest
 ```
 
-19 tests: one for each trap in the sample data, one for each rule, a test
-that shuffles the input and checks the output doesn't change, and a test
-that checks the full sample output. The list is in
+22 tests: one for each trap in the sample data, one for each rule, a test
+that shuffles the input and checks the output doesn't change, a test that
+checks the full sample output, the two documented edge cases (a replacement
+ending early, and overlapping commands), and the command line's error
+handling. The list is in
 [DESIGN.md, section 10](DESIGN.md#10-tests).
 
 ## Example output
@@ -134,6 +136,10 @@ Each command gets two answers:
   now, based on the latest meter reading: `compliant`, `ramping_down`,
   `not_compliant`, or `unknown`.
 
+The rules that are always true, whatever the input (for example, "every
+message is accounted for" and "at most one command is active"), are listed
+with the tests that check them in [DESIGN.md, section 7](DESIGN.md#7-invariants).
+
 The main decisions:
 
 - **The controller saying "applied" isn't proof.** A command is only
@@ -151,7 +157,7 @@ The main decisions:
   history, in the readings list, or in the skipped or rejected list with a
   reason.
 
-The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-rules-for-sorting-out-the-messages):
+The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-reconciliation-steps):
 
 | File | What it does |
 |---|---|
@@ -174,27 +180,38 @@ The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-rules-for-
 ## What I Would Do Next
 
 Things I noticed but chose not to build, because they don't change what the
-operator sees for the sample data:
+operator sees for the sample data.
 
+**To confirm with the Power Ops team**
+
+- **When a replacement ends early.** If v2 replaces v1 but ends before v1
+  would have, the site goes back to baseline, not to v1, because a
+  replacement cancels the old command. Going back to v1 would be safer for
+  the grid, so I'd confirm the intended behavior.
+- **Overlapping commands** that don't replace each other. Today the most
+  recently applied one wins. I'd pick a proper rule, such as "the lower
+  limit wins," because it's the safer one.
+- **Real numbers for the settings,** based on how fast real sites respond
+  and how often real meters report.
+
+**Stronger checks**
+
+- **Confirmation over a time window.** Today one reading within the limit
+  confirms a command. Requiring the site to stay under the limit for a short
+  window would guard against one lucky reading.
 - **Stricter message checks.** Today each message is checked for missing
   fields, unreadable timestamps, unknown event types, and the wrong site.
   Next I'd check each field's type (for example, that `power_kw` is a number)
   and that a command ends after it starts.
 - **Gaps in event IDs.** ctl-008 is missing. If event IDs are meant to be
   numbered in order, warn when one is missing.
-- **When a replacement ends early.** If v2 replaces v1 but ends before v1
-  would have, the site goes back to baseline, not to v1, because a
-  replacement cancels the old command. Going back to v1 would be safer for
-  the grid, so I'd confirm the intended behavior with the Power Ops team.
-- **Overlapping commands** that don't replace each other. Today the most
-  recently applied one wins. I'd pick a proper rule, such as "the lower
-  limit wins," because it's the safer one.
-- **Real numbers for the settings,** based on how fast real sites respond
-  and how often real meters report.
-- **More than one site** per run.
+
+**For production**
+
 - **Live data:** process messages as they arrive instead of from a file,
   and store results in a database. The core logic already handles messages
   one at a time in time order, so this is mostly a change at the edges.
+- **More than one site** per run.
 - **Alerts** when a site goes over its limit, compliance becomes
   `unknown`, or the controller goes offline.
 
@@ -225,7 +242,7 @@ Other examples:
   broken file (as opposed to a broken message) crashed with a raw traceback.
   I had it fixed to print a clear error instead.
 
-**How I checked the work:** the 19 tests, including one per trap in the
+**How I checked the work:** the 22 tests, including one per trap in the
 data and a shuffle test. I also broke the code on purpose (turning off the
 forward-only rule, and sorting by arrival time) to make sure the tests
 catch it. I ran the tool at several `--as-of` times and checked each result

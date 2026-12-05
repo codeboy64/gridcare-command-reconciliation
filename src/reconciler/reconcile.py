@@ -205,7 +205,7 @@ def when_it_happened(item: ControllerEvent | Reading) -> tuple:
     return (item.occurred_at, 0, item.event_id)
 
 
-# --- Steps 5 and 6: controller events (section 7, D5, D11) -----------------
+# --- Steps 5 and 6: controller events (section 6, D5, D11) -----------------
 
 
 def apply_command_event(event: ControllerEvent, states: dict[str, CommandState],
