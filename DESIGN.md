@@ -30,10 +30,12 @@ check it.
 What the tool needs to do.
 
 ### Reading the data
-1. Load the scenario file and check every message against one set of rules
-   (D9): required fields, correct types, valid timestamps, known event types,
-   right site and controller. A message that fails is skipped and listed as
-   rejected, with the reason. The tool never crashes on a bad message.
+1. Load the scenario file and run every message through one small check
+   (D9): required fields are there, timestamps can be read, the event type is
+   known, and it's for this site and controller. A message that fails is
+   skipped and listed as rejected, with the reason, and the rest carry on. If
+   the file itself can't be read, isn't JSON, or has no site details or
+   `as_of`, the tool prints one clear error instead of crashing.
 2. Only use messages whose `received_at` is at or before the "as of" time.
    The output shows what we knew at that moment, not what we learned later.
 
@@ -131,7 +133,7 @@ The assignment leaves some things open. Here's how I decided each one.
 | D6 | Which timestamp do we go by? | When it happened (`occurred_at` / `observed_at`) for putting things in order. When it arrived (`received_at`) for the "as of" cutoff and spotting late messages. | When something happened is the truth. When it arrived only tells us when we found out. |
 | D7 | What if the same command key comes with different content? | Keep the first one and flag the conflict. | Quietly overwriting a power command is risky. |
 | D8 | Does the controller keep following the command while disconnected? | Assume yes, but show the controller as offline. | Controllers usually keep the last setting, but we can't check while it's offline. |
-| D9 | What about broken or unexpected messages? | Check every message against one set of rules: required fields, correct types, valid timestamps, known event types, right site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler and safer than lots of special cases. A bad message should never crash the tool or quietly change the answer. I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Noted in "What I Would Do Next." |
+| D9 | What about broken or unexpected messages? | One small check for every message: required fields are there, timestamps can be read, the event type is known, and it's for this site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler than lots of special cases, and it covers the most common real failures (missing fields, unreadable timestamps). I kept it deliberately small: stricter checks on each field's type are listed in "What I Would Do Next." I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Noted in "What I Would Do Next." |
 | D10 | What happens after a command ends? | It's marked "Expired" and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
 | D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history with a note saying it changed nothing and how late it arrived (9 minutes). Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
 | D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. Overlapping commands that don't replace each other are listed under "What I Would Do Next." |
@@ -151,6 +153,10 @@ The assignment leaves some things open. Here's how I decided each one.
 Things I noticed but chose not to build. Each one fails the test "does it
 change what the operator sees in the sample data?"
 
+- **Stricter message checks:** check each field's type (for example, that
+  `power_kw` is a number) and that a command's `expires_at` is after its
+  `effective_at`. The current check covers missing fields, unreadable
+  timestamps, unknown event types, and the wrong site.
 - **Gaps in event IDs:** ctl-008 is missing. If IDs are meant to be numbered
   in order, warn when one is missing.
 - **Overlapping commands:** two commands active at once that don't replace

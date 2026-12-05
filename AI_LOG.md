@@ -101,3 +101,16 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
 - **How I checked:** Ran the tool at 14:18:30, 14:15:20, and 14:31 and
   checked each result against the design. Shuffled the input order 20 ways
   and got the same statuses and histories every time.
+
+## Dec 4: Making the loader simpler (Claude)
+- **What I did:** Reviewed the loader and found it too hard to follow and
+  explain: a function inside a function fed by `lambda`s, and six tiny
+  helpers to jump between.
+- **What I changed:** Had it rewritten as one plain loop plus a simple
+  checklist for each kind of message. Then I questioned whether all the
+  validation was needed at all. The sample data has no broken messages, so
+  I trimmed it to the checks that cover the most common real failures:
+  required fields, readable timestamps, known event types, and the right
+  site. Stricter type checks went into "What I Would Do Next."
+- **How I checked:** All 19 tests still pass, and the output for the sample
+  data is identical to `examples/sample_output.json`.

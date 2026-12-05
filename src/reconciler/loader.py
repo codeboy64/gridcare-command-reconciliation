@@ -1,6 +1,17 @@
-"""Read the scenario file, check every message, and apply the "as of" cutoff.
+"""Read the scenario file and get the messages ready for the core logic.
 
-Steps 1 and 2 of section 8 in DESIGN.md.
+What it does, in order:
+1. Checks the file has its site details and "as of" time. If not, it stops
+   with one clear error.
+2. Checks every message (D9): required fields are there, timestamps can be
+   read, the event type is known, and it's for this site. A message that
+   fails is listed as rejected, with the reason, and the rest carry on.
+3. Keeps only the messages that had arrived by the "as of" time (D6).
+
+What it doesn't do: remove duplicates. Each copy is a valid message on its
+own, so duplicates are handled in reconcile.py.
+
+These are steps 1 and 2 of section 8 in DESIGN.md.
 """
 
 import json
@@ -16,7 +27,7 @@ class InvalidMessage(Exception):
 
 
 class ScenarioFileError(Exception):
-    """The whole file can't be used: not JSON, or missing the basics."""
+    """The whole file can't be used: can't be read, not JSON, or no site details."""
 
 
 @dataclass
@@ -45,19 +56,13 @@ def load_scenario(path, as_of=None) -> Scenario:
 
 
 def build_scenario(data, as_of=None) -> Scenario:
-    # The basics the whole file needs. Without these we can't check anything.
-    if not isinstance(data, dict) or not isinstance(data.get("site"), dict):
-        raise ScenarioFileError("scenario file is missing 'site'")
-    site = data["site"]
-    if not isinstance(site.get("site_id"), str) or not isinstance(site.get("controller_id"), str):
-        raise ScenarioFileError("'site' is missing 'site_id' or 'controller_id'")
-    if not is_number(site.get("baseline_power_kw")):
-        raise ScenarioFileError("'site' is missing a numeric 'baseline_power_kw'")
-    if as_of is None:
-        try:
-            as_of = parse_time(data.get("as_of"))
-        except InvalidMessage:
-            raise ScenarioFileError("'as_of' is missing or invalid") from None
+    try:
+        site = data["site"]
+        site_id, controller_id = site["site_id"], site["controller_id"]
+        if as_of is None:
+            as_of = parse_time(data["as_of"])
+    except (KeyError, TypeError, InvalidMessage):
+        raise ScenarioFileError("scenario file is missing its site details or as_of") from None
 
     # Step 1: check every message (D9).
     commands, bad_commands = check_messages(
@@ -71,9 +76,9 @@ def build_scenario(data, as_of=None) -> Scenario:
     # (Rejected messages are always listed: if a message is broken, we
     # can't trust its received_at.)
     return Scenario(
-        site_id=site["site_id"],
-        controller_id=site["controller_id"],
-        baseline_power_kw=site["baseline_power_kw"],
+        site_id=site_id,
+        controller_id=controller_id,
+        baseline_power_kw=site.get("baseline_power_kw"),
         as_of=as_of,
         commands=[c for c in commands if c.received_at <= as_of],
         events=[e for e in events if e.received_at <= as_of],
@@ -84,8 +89,6 @@ def build_scenario(data, as_of=None) -> Scenario:
 
 def check_messages(records, check, id_field, site):
     """Run each message through its check. Keep the good ones, list the bad ones."""
-    if not isinstance(records, list):
-        raise ScenarioFileError(f"expected a list of messages, got {type(records).__name__}")
     good, rejected = [], []
     for record in records:
         try:
@@ -97,50 +100,35 @@ def check_messages(records, check, id_field, site):
 
 
 # --- The check for each kind of message (D9) --------------------------------
+# Each check: required fields are there, it's for this site, and its
+# timestamps can be read.
 
 
 def check_command(record, site) -> Command:
     require(record, ["request_id", "idempotency_key", "site_id", "controller_id",
                      "received_at", "target_max_power_kw", "effective_at", "expires_at"])
-    if record["site_id"] != site["site_id"]:
-        raise InvalidMessage(f"wrong site: {record['site_id']!r}")
-    if record["controller_id"] != site["controller_id"]:
-        raise InvalidMessage(f"wrong controller: {record['controller_id']!r}")
-    if not is_number(record["target_max_power_kw"]):
-        raise InvalidMessage("target_max_power_kw is not a number")
-
-    effective_at = parse_time(record["effective_at"])
-    expires_at = parse_time(record["expires_at"])
-    if expires_at <= effective_at:
-        raise InvalidMessage("expires_at is not after effective_at")
-
-    replaces = record.get("replaces_idempotency_key")
-    if replaces is not None and not isinstance(replaces, str):
-        raise InvalidMessage("replaces_idempotency_key is not text")
-
+    if record["site_id"] != site["site_id"] or record["controller_id"] != site["controller_id"]:
+        raise InvalidMessage("for a different site or controller")
     return Command(
         request_id=record["request_id"],
         idempotency_key=record["idempotency_key"],
         received_at=parse_time(record["received_at"]),
         target_max_power_kw=record["target_max_power_kw"],
-        effective_at=effective_at,
-        expires_at=expires_at,
-        replaces_idempotency_key=replaces,
+        effective_at=parse_time(record["effective_at"]),
+        expires_at=parse_time(record["expires_at"]),
+        replaces_idempotency_key=record.get("replaces_idempotency_key"),
     )
 
 
 def check_event(record, site) -> ControllerEvent:
     require(record, ["event_id", "event_type", "controller_id", "occurred_at", "received_at"])
     if record["controller_id"] != site["controller_id"]:
-        raise InvalidMessage(f"wrong controller: {record['controller_id']!r}")
-
+        raise InvalidMessage("for a different controller")
     event_type = record["event_type"]
-    is_command_event = event_type in EVENT_TO_STEP
-    if not is_command_event and event_type not in CONNECTION_EVENTS:
+    if event_type not in EVENT_TO_STEP and event_type not in CONNECTION_EVENTS:
         raise InvalidMessage(f"unknown event type: {event_type!r}")
-    if is_command_event and not isinstance(record.get("command_ref"), str):
-        raise InvalidMessage("command event has no command_ref")
-
+    if event_type in EVENT_TO_STEP:
+        require(record, ["command_ref"])
     return ControllerEvent(
         event_id=record["event_id"],
         event_type=event_type,
@@ -153,10 +141,7 @@ def check_event(record, site) -> ControllerEvent:
 def check_reading(record, site) -> Reading:
     require(record, ["measurement_id", "site_id", "observed_at", "received_at", "power_kw"])
     if record["site_id"] != site["site_id"]:
-        raise InvalidMessage(f"wrong site: {record['site_id']!r}")
-    if not is_number(record["power_kw"]):
-        raise InvalidMessage("power_kw is not a number")
-
+        raise InvalidMessage("for a different site")
     return Reading(
         measurement_id=record["measurement_id"],
         observed_at=parse_time(record["observed_at"]),
@@ -165,7 +150,7 @@ def check_reading(record, site) -> Reading:
     )
 
 
-# --- Three small helpers ------------------------------------------------------
+# --- Two small helpers --------------------------------------------------------
 
 
 def require(record, fields):
@@ -177,18 +162,11 @@ def require(record, fields):
         raise InvalidMessage(f"missing field(s): {', '.join(missing)}")
 
 
-def is_number(value) -> bool:
-    # True/False count as numbers in Python, so rule them out.
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def parse_time(value) -> datetime:
     """Turn '2026-08-12T14:00:00Z' into a datetime. It must have a timezone."""
-    if not isinstance(value, str):
-        raise InvalidMessage(f"timestamp is not text: {value!r}")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+    except (AttributeError, ValueError):
         raise InvalidMessage(f"timestamp can't be read: {value!r}") from None
     if parsed.tzinfo is None:
         raise InvalidMessage(f"timestamp has no timezone: {value!r}")

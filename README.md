@@ -156,7 +156,7 @@ The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-rules-for-
 | File | What it does |
 |---|---|
 | `src/reconciler/models.py` | The data shapes, statuses, and settings |
-| `src/reconciler/loader.py` | Reads the file, rejects broken messages with a reason, applies the "as of" cutoff |
+| `src/reconciler/loader.py` | Reads the file, rejects messages with missing fields, unreadable timestamps, unknown event types, or the wrong site (with a reason), and applies the "as of" cutoff |
 | `src/reconciler/reconcile.py` | Removes duplicates, sorts by time, moves statuses forward, handles replacement, works out compliance |
 | `src/reconciler/output.py` | Builds the JSON output |
 | `src/reconciler/__main__.py` | The command line |
@@ -176,6 +176,10 @@ The code follows the same steps as [DESIGN.md, section 8](DESIGN.md#8-rules-for-
 Things I noticed but chose not to build, because they don't change what the
 operator sees for the sample data:
 
+- **Stricter message checks.** Today each message is checked for missing
+  fields, unreadable timestamps, unknown event types, and the wrong site.
+  Next I'd check each field's type (for example, that `power_kw` is a number)
+  and that a command ends after it starts.
 - **Gaps in event IDs.** ctl-008 is missing. If event IDs are meant to be
   numbered in order, warn when one is missing.
 - **Overlapping commands** that don't replace each other. I'd pick a rule,
