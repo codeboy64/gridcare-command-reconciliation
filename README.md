@@ -186,8 +186,9 @@ operator sees for the sample data:
   would have, the site goes back to baseline, not to v1, because a
   replacement cancels the old command. Going back to v1 would be safer for
   the grid, so I'd confirm the intended behavior with the Power Ops team.
-- **Overlapping commands** that don't replace each other. I'd pick a rule,
-  such as "the lower limit wins," because it's the safer one.
+- **Overlapping commands** that don't replace each other. Today the most
+  recently applied one wins. I'd pick a proper rule, such as "the lower
+  limit wins," because it's the safer one.
 - **Real numbers for the settings,** based on how fast real sites respond
   and how often real meters report.
 - **More than one site** per run.

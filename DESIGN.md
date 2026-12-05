@@ -136,7 +136,7 @@ The assignment leaves some things open. Here's how I decided each one.
 | D9 | What about broken or unexpected messages? | One small check for every message: required fields are there, timestamps can be read, the event type is known, and it's for this site and controller. If it fails, skip it and list it as rejected with the reason. | One general rule is simpler than lots of special cases, and it covers the most common real failures (missing fields, unreadable timestamps). I kept it deliberately small: stricter checks on each field's type are listed in "What I Would Do Next." I don't check for gaps in event IDs (ctl-008 is missing): it doesn't change any command's status, and it depends on an assumption I can't confirm. Noted in "What I Would Do Next." |
 | D10 | What happens after a command ends? | It's marked "Expired" and the site can go back to its `baseline_power_kw` (10,000 kW in the sample). Readings over the old target after that aren't a problem. | That's what the end time means. The operator should only get alerts while a command is in effect. |
 | D11 | What if a late message arrives for a command that's already been replaced? (ctl-012: "applied v1" happened at 14:07 but arrived at 14:16, after v2 took over) | Add it to that command's history with a note saying it changed nothing and how late it arrived (9 minutes). Don't change what's active: v2 stays active and v1 stays replaced. | It happened before v2 took over, so it's old news. Once a command is replaced, nothing brings it back. I keep it visible instead of dropping it, so nothing disappears without a trace and a 9-minute delay can be spotted. |
-| D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. Overlapping commands that don't replace each other are listed under "What I Would Do Next." |
+| D12 | Can a site have more than one active command? | No, one at a time. A new command only takes over from the one it replaces (D5). | There's always one clear answer to "what's the limit right now?" The sample data works this way. If two unrelated commands ever overlap, the code treats the most recently applied one as active; a better rule is listed under "What I Would Do Next." |
 | D13 | Is "is the site following the command right now?" part of the status, or separate? | Separate. **Status** is how far the command got, and only moves forward. **Compliance** is a live answer for the active command: `compliant`, `ramping_down`, `not_compliant`, or `unknown`. | If the site goes over after being confirmed, the status stays `confirmed` and compliance becomes `not_compliant`. Mixing them would make the status jump back and forth and break the forward-only rule. "Compliance" is the word power operations teams use. |
 
 ## 5. Other assumptions
@@ -164,8 +164,8 @@ change what the operator sees in the sample data?"
   cancels the old command). Going back to v1 would be safer for the grid,
   so confirm the intended behavior with the Power Ops team.
 - **Overlapping commands:** two commands active at once that don't replace
-  each other. I'd pick a rule, for example "the lower limit wins" because
-  it's the safer one.
+  each other. Today the most recently applied one wins. I'd pick a proper
+  rule, for example "the lower limit wins," because it's the safer one.
 - **Real numbers for the settings:** the 1% buffer, 2-minute slow-down
   window, and 5-minute "too old" limit are guesses. They should come from
   how real sites and meters behave.
