@@ -114,3 +114,21 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   site. Stricter type checks went into "What I Would Do Next."
 - **How I checked:** All 19 tests still pass, and the output for the sample
   data is identical to `examples/sample_output.json`.
+
+## Dec 4: Reviewing the core logic (Claude)
+- **What I did:** Went through `reconcile.py` step by step, using a
+  step-by-step diagram of the sample data to check my understanding.
+- **What I changed:** It was too hard to follow, so I had it simplified
+  (plain function names, no generic helpers) and moved the data shapes
+  into `models.py`, so `reconcile.py` is only the logic. I added short
+  comments wherever a line wasn't obvious.
+- **What I questioned:** What happens if a replacement ends before the
+  command it replaced? The code goes back to baseline, not to the old
+  command. I decided not to change that, but noted it under "What I Would
+  Do Next," because going back to the old command would be safer for the
+  grid and should be confirmed with the Power Ops team.
+- **What I kept:** One check in `check_confirmation` can't trigger, because
+  the time-ordered walk already covers it. I kept it as a visible statement
+  of the rule.
+- **How I checked:** All 19 tests pass and the sample output is unchanged
+  after each change.

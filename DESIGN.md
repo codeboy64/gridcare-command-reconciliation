@@ -159,6 +159,10 @@ change what the operator sees in the sample data?"
   timestamps, unknown event types, and the wrong site.
 - **Gaps in event IDs:** ctl-008 is missing. If IDs are meant to be numbered
   in order, warn when one is missing.
+- **When a replacement ends early:** if v2 replaces v1 but ends before v1
+  would have, the site goes back to baseline, not to v1 (a replacement
+  cancels the old command). Going back to v1 would be safer for the grid,
+  so confirm the intended behavior with the Power Ops team.
 - **Overlapping commands:** two commands active at once that don't replace
   each other. I'd pick a rule, for example "the lower limit wins" because
   it's the safer one.
