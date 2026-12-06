@@ -75,6 +75,13 @@ replacement command took over:
 python -m reconciler data/sample_scenario.json --as-of 2026-08-12T14:15:20Z
 ```
 
+See what happens when the site goes over the limit. This file is the sample
+plus one reading of 8,200 kW at 14:18, over v2's 7,500 kW target:
+
+```bash
+python -m reconciler examples/over_limit_scenario.json
+```
+
 Other options (see `python -m reconciler --help`):
 
 | Option | Default | Meaning |
