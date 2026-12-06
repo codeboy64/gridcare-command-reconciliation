@@ -132,3 +132,11 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   of the rule.
 - **How I checked:** All 19 tests pass and the sample output is unchanged
   after each change.
+
+## Dec 6: Tests for messages that never arrive (Claude)
+- **What I did:** While preparing the presentation, I asked what happens if
+  a controller message is lost. Two rules had no test: a lost step is
+  skipped, and a command can't be confirmed without "applied."
+- **What I changed:** Added tests 21 and 22 for those two cases and added
+  them to the tests table and the invariants in DESIGN.md.
+- **How I checked:** All 24 tests pass.

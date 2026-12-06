@@ -1,4 +1,4 @@
-"""Tests 10-15 and 18-19: the rules, with small made-up inputs (DESIGN.md section 10)."""
+"""Tests 10-15, 18-19 and 21-22: the rules, with small made-up inputs (DESIGN.md section 10)."""
 
 from helpers import add_command, command, run, sample_data, small_scenario
 
@@ -78,3 +78,23 @@ def test_19_overlapping_commands_most_recently_applied_wins():
                 applied="14:11:00")
     output = run(data)
     assert output["active_command"]["command_id"] == "cmd:other"
+
+
+def test_21_lost_step_is_skipped():
+    # "picked up" never arrives, so the status goes straight from received to accepted.
+    data = small_scenario([], as_of="14:06:20")
+    data["controller_events"] = [e for e in data["controller_events"] if e["event_id"] != "e2"]
+    output = run(data)
+    assert command(output, "v1")["status"] == "accepted"
+    assert [entry["status"] for entry in command(output, "v1")["history"]] == [
+        "received", "accepted"]
+
+
+def test_22_without_applied_there_is_no_confirm_and_no_takeover():
+    # "applied" never arrives. A reading under the target can't confirm the
+    # command, and it never becomes the active one.
+    data = small_scenario([("14:07:00", 7900)], as_of="14:08:00")
+    data["controller_events"] = [e for e in data["controller_events"] if e["event_id"] != "e4"]
+    output = run(data)
+    assert command(output, "v1")["status"] == "accepted"
+    assert output["active_command"] is None

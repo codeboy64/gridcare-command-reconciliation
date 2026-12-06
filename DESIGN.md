@@ -133,10 +133,10 @@ checked by a test (section 10).
 
 | # | Always true | Why | Tests |
 |---|---|---|---|
-| I1 | A status only moves forward. A late or repeated message never moves it back. | Messages arrive in any order, but things at the site happen in one order. | 5, 7 |
+| I1 | A status only moves forward. A late or repeated message never moves it back. | Messages arrive in any order, but things at the site happen in one order. | 5, 7, 21 |
 | I2 | A replaced or expired command never becomes active again. | Replacing cancels the old command (D5); expiry ends it (D10). | 7, 14, 18 |
 | I3 | At most one command is active at any time. | One clear answer to "what's the limit right now?" (D12). | 6, 14, 19 |
-| I4 | `confirmed` always has a meter reading behind it, taken after "applied." | The controller saying "done" isn't proof (D1). | 8, 11 |
+| I4 | `confirmed` always has a meter reading behind it, taken after "applied." | The controller saying "done" isn't proof (D1). | 8, 11, 22 |
 | I5 | Every message is accounted for: used, skipped, or rejected, with a reason. | Nothing disappears without a trace (D9, D11). | 1, 2, 3, 15, 17 |
 | I6 | The same input gives the same output, whatever order the messages are in. | Results can't depend on how the file happens to be arranged (D6). | 16 |
 | I7 | Everything is judged at the `as_of` time, using only messages that had arrived by then. | Lets you replay any moment and get the same answer. | 4, 6, 14 |
@@ -222,6 +222,8 @@ The full output is in `examples/sample_output.json`.
 | 18 | Replacement ends early | When a replacement ends before the old command would have, the site goes back to baseline, not to the old command |
 | 19 | Overlapping commands | If two unrelated commands are both applied, the most recently applied one is active |
 | 20 | Broken file | A missing or invalid file gives a clear error and exit code 1, not a crash |
+| 21 | Lost step | If "picked up" never arrives, the status goes straight from received to accepted |
+| 22 | Lost "applied" | Without "applied", a reading under the target doesn't confirm the command, and it never becomes active |
 
 Tests 1–9 use the sample data, 10–15 and 18–19 use small made-up inputs,
 16–17 check the whole tool, and 20 checks the command line.

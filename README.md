@@ -171,7 +171,7 @@ Other examples:
   broken file (as opposed to a broken message) crashed with a raw traceback.
   I had it fixed to print a clear error instead.
 
-**How I checked the work:** the 22 tests, including one per trap in the
+**How I checked the work:** the 24 tests, including one per trap in the
 data and a shuffle test. I also broke the code on purpose (turning off the
 forward-only rule, and sorting by arrival time) to make sure the tests
 catch it. I ran the tool at several `--as-of` times and checked each result
