@@ -140,6 +140,8 @@ checked by a test (section 10).
 | I5 | Every message is accounted for: used, skipped, or rejected, with a reason. | Nothing disappears without a trace (D9, D11). | 1, 2, 3, 15, 17 |
 | I6 | The same input gives the same output, whatever order the messages are in. | Results can't depend on how the file happens to be arranged (D6). | 16 |
 | I7 | Everything is judged at the `as_of` time, using only messages that had arrived by then. | Lets you replay any moment and get the same answer. | 4, 6, 14 |
+| I8 | Only an applied command can be active. "Accepted" isn't enough. | The limit shown as in force is always one the site actually applied (D5). | 6, 22 |
+| I9 | Compliance never claims more than the data shows. It uses the newest reading by when it was taken, and is `unknown` if that reading is too old or from before "applied." | An operator acts on compliance, so a guess is worse than "unknown" (D4, D6). | 9, 13, 13b |
 
 ## 8. Reconciliation steps
 

@@ -140,3 +140,10 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
 - **What I changed:** Added tests 21 and 22 for those two cases and added
   them to the tests table and the invariants in DESIGN.md.
 - **How I checked:** All 24 tests pass.
+
+## Dec 6: Checking the invariants against the tests (Claude)
+- **What I did:** Compared the invariants with the full list of tests to
+  see if any tested rule had no invariant.
+- **What I changed:** Added I8 (only an applied command can be active) and
+  I9 (compliance never claims more than the data shows). Both were already
+  tested; they just weren't written down as invariants.
