@@ -138,7 +138,7 @@ checked by a test (section 10).
 | I3 | At most one command is active at any time. | One clear answer to "what's the limit right now?" (D12). | 6, 14, 19 |
 | I4 | `confirmed` always has a meter reading behind it, taken after "applied." | The controller saying "done" isn't proof (D1). | 8, 11, 22 |
 | I5 | Every message is accounted for: used, skipped, or rejected, with a reason. | Nothing disappears without a trace (D9, D11). | 1, 2, 3, 15, 17 |
-| I6 | The same input gives the same output, whatever order the messages are in. | Results can't depend on how the file happens to be arranged (D6). | 16 |
+| I6 | Results depend on when things happened, not on the order messages are read or arrive. | Test 16 shuffles the order the messages are read in; test 23 has the meter reading arrive before the controller's "applied". Same answer both times (D6). | 16, 23 |
 | I7 | Everything is judged at the `as_of` time, using only messages that had arrived by then. | Lets you replay any moment and get the same answer. | 4, 6, 14 |
 | I8 | Only an applied command can be active. "Accepted" isn't enough. | The limit shown as in force is always one the site actually applied (D5). | 6, 22 |
 | I9 | Compliance never claims more than the data shows. It uses the newest reading by when it was taken, and is `unknown` if that reading is too old or from before "applied." | An operator acts on compliance, so a guess is worse than "unknown" (D4, D6). | 9, 13, 13b |
@@ -226,6 +226,7 @@ The full output is in `examples/sample_output.json`.
 | 20 | Broken file | A missing or invalid file gives a clear error and exit code 1, not a crash |
 | 21 | Lost step | If "picked up" never arrives, the status goes straight from received to accepted |
 | 22 | Lost "applied" | Without "applied", a reading under the target doesn't confirm the command, and it never becomes active |
+| 23 | Meter faster than controller | A reading taken after "applied" still confirms the command, even if it arrives before the "applied" message |
 
 Tests 1–9 use the sample data, 10–15 and 18–19 use small made-up inputs,
 16–17 check the whole tool, and 20 checks the command line.

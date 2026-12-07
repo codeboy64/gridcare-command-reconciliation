@@ -159,14 +159,7 @@ first drafts of the code and tests, and to draft documentation. I made the
 design decisions, reviewed every line, and changed things where I disagreed.
 The full log is in [AI_LOG.md](AI_LOG.md).
 
-**One suggestion I changed:** Claude proposed that an old command (v1) stops
-being active when the controller *accepts* the new one (v2). I changed it to
-when the controller *applies* v2. Accepting only means the controller agreed
-to do it. Applying means it says the new limit is in effect. This keeps the
-rule in line with the rest of the design: only trust what has actually
-happened.
-
-Other examples:
+Where I pushed back or changed things:
 
 - Claude suggested warning about the missing event ID. I pushed back: you
   could argue for a special check on almost every field. I went with one
@@ -174,12 +167,10 @@ Other examples:
   "What I Would Do Next."
 - Claude's first draft used plain string constants for the statuses. I
   switched them to `StrEnum`, so bad values raise an error.
-- I asked Claude to review its own draft of the loader. It found that a
-  broken file (as opposed to a broken message) crashed with a raw traceback.
-  I had it fixed to print a clear error instead.
 
-**How I checked the work:** the 24 tests, including one per trap in the
-data and a shuffle test. I also broke the code on purpose (turning off the
-forward-only rule, and sorting by arrival time) to make sure the tests
-catch it. I ran the tool at several `--as-of` times and checked each result
-against the sample data by hand.
+**How I checked the work:** 25 tests, covering every trap in the sample
+plus edge cases, and a shuffle test. I also broke the code on purpose to
+make sure the tests catch it: turning off the forward-only rule fails
+tests 5, 7 and 17, and sorting by arrival time instead of when things
+happened fails tests 17 and 23. I ran the tool at several `--as-of` times
+and checked each result against the design.

@@ -9,11 +9,6 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   controller says it's done) and "confirmed" (the meter shows it worked).
   Also the list of tricky cases in the data: duplicates, late messages,
   a replaced command, and a missing event ID.
-- **What I changed:** Claude suggested that the old command (v1) stops
-  being active when the controller *accepts* the new one (v2). I changed
-  it to when the controller *applies* v2. Accepting just means the
-  controller agreed to do it. Applying means it's actually done. This
-  matches my rule of only trusting what has actually happened.
 - **How I checked:** Went through every record in the sample data by hand
   and made sure my rules handle each one.
 
@@ -68,8 +63,8 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   and that an unknown status raises an error.
 
 ## Dec 4: Loader review (Claude)
-- **What I did:** Asked Claude to review its own first draft of `loader.py`
-  before moving on.
+- **What I did:** Reviewed the first draft of `loader.py` before moving on,
+  with Claude as a second pair of eyes.
 - **What I fixed:** The draft checked each message but not the file as a
   whole. A missing `site` or broken JSON crashed with a raw traceback. I
   added a clear error for those cases. Two optional fields (`command_ref`,
@@ -147,3 +142,16 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
 - **What I changed:** Added I8 (only an applied command can be active) and
   I9 (compliance never claims more than the data shows). Both were already
   tested; they just weren't written down as invariants.
+
+## Dec 6: Testing the tests (Claude)
+- **What I did:** Broke two rules on purpose to see which tests catch it.
+  Turning off the forward-only rule failed tests 5, 7 and 17. Sorting by
+  arrival time instead of when things happened only failed test 17.
+- **What I questioned:** Why only one? In the sample, "applied" always
+  arrives before the reading that confirms it, so both orders give the
+  same answer. Sorting by time matters when the meter's message beats the
+  controller's: by arrival, the reading would be looked at before
+  "applied" and the command would never be confirmed.
+- **What I changed:** Added test 23 for exactly that case. Now sorting by
+  arrival fails tests 17 and 23.
+- **How I checked:** All 25 tests pass.

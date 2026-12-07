@@ -1,4 +1,4 @@
-"""Tests 10-15, 18-19 and 21-22: the rules, with small made-up inputs (DESIGN.md section 10)."""
+"""Tests 10-15, 18-19 and 21-23: the rules, with small made-up inputs (DESIGN.md section 10)."""
 
 from helpers import add_command, command, run, sample_data, small_scenario
 
@@ -98,3 +98,14 @@ def test_22_without_applied_there_is_no_confirm_and_no_takeover():
     output = run(data)
     assert command(output, "v1")["status"] == "accepted"
     assert output["active_command"] is None
+
+
+def test_23_reading_that_arrives_before_applied_still_confirms():
+    # The meter is faster than the controller: the reading taken at 14:07
+    # arrives at 14:07:02, but "applied" (14:06:40) only arrives at 14:09.
+    # Going by when things happened, applied still comes first, so v1 is confirmed.
+    data = small_scenario([("14:07:00", 7900)], as_of="14:10:00")
+    for event in data["controller_events"]:
+        if event["event_id"] == "e4":
+            event["received_at"] = "2026-08-12T14:09:00Z"
+    assert command(run(data), "v1")["status"] == "confirmed"
