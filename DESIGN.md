@@ -228,7 +228,7 @@ The full output is in `examples/sample_output.json`.
 | 22 | Lost "applied" | Without "applied", a reading under the target doesn't confirm the command, and it never becomes active |
 | 23 | Meter faster than controller | A reading taken after "applied" still confirms the command, even if it arrives before the "applied" message |
 
-Tests 1–9 use the sample data, 10–15 and 18–19 use small made-up inputs,
+Tests 1–9 use the sample data, 10–15, 18–19 and 21–23 use small made-up inputs,
 16–17 check the whole tool, and 20 checks the command line.
 
 ## 11. Alternatives considered

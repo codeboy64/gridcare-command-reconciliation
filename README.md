@@ -97,7 +97,7 @@ Other options (see `python -m reconciler --help`):
 pytest
 ```
 
-The list is in
+There are 25 tests. The full list is in
 [DESIGN.md, section 10](DESIGN.md#10-tests).
 
 ## Example output
@@ -127,11 +127,12 @@ skipped duplicates, is in
 
 ## What I Would Do Next
 
-1. **Settle two open rules with the Power Ops team.** When a replacement ends
-   early, the site goes back to baseline; when two unrelated commands overlap,
-   the most recently applied one wins. Going back to the old command, or "the
-   lower limit wins," would be safer for the grid. These are business rules,
-   so they should be confirmed, not assumed.
+1. **Settle two open rules with the Power Ops team.** If a replacement
+   expires before the command it replaced, the site goes back to baseline;
+   going back to the old command may be safer. If two unrelated commands
+   overlap, the most recently applied one wins; the lower limit winning may
+   be safer. These are business rules, so they should be confirmed, not
+   assumed.
 
 2. **Alert only when an operator must act:** over the limit after the
    slow-down window, compliance `unknown` for several minutes, or "applied but

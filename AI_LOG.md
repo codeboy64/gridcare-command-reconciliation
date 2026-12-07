@@ -91,7 +91,7 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
     is more accurate than what I first wrote for D11.
 - **What I changed:** The draft built the timeline as a list of 4-part
   tuples sorted by `item[:3]`. It worked, but it was hard to read. I had it
-  rewritten as a small `_when()` sort function so I can explain it line by
+  rewritten as a small sort function (now `when_it_happened`) so I can explain it line by
   line.
 - **How I checked:** Ran the tool at 14:18:30, 14:15:20, and 14:31 and
   checked each result against the design. Shuffled the input order 20 ways
@@ -106,7 +106,7 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   validation was needed at all. The sample data has no broken messages, so
   I trimmed it to the checks that cover the most common real failures:
   required fields, readable timestamps, known event types, and the right
-  site. Stricter type checks went into "What I Would Do Next."
+  site. I left out stricter type checks.
 - **How I checked:** All 19 tests still pass, and the output for the sample
   data is identical to `examples/sample_output.json`.
 
