@@ -137,7 +137,7 @@ checked by a test (section 10).
 | I2 | A replaced or expired command never becomes active again. | Replacing cancels the old command (D5); expiry ends it (D10). | 7, 14, 18 |
 | I3 | At most one command is active at any time. | One clear answer to "what's the limit right now?" (D12). | 6, 14, 19 |
 | I4 | `confirmed` always has a meter reading behind it, taken after "applied." | The controller saying "done" isn't proof (D1). | 8, 11, 22 |
-| I5 | Every message is accounted for: used, skipped, or rejected, with a reason. | Nothing disappears without a trace (D9, D11). | 1, 2, 3, 15, 17 |
+| I5 | Every message that has arrived is accounted for: used, skipped, or rejected, with a reason. | Nothing disappears without a trace (D9, D11). Messages that arrive after `as_of` haven't arrived yet, so they're left out (I7). | 1, 2, 3, 15, 17 |
 | I6 | Results depend on when things happened, not on the order messages are read or arrive. | Test 16 shuffles the order the messages are read in; test 23 has the meter reading arrive before the controller's "applied". Same answer both times (D6). | 16, 23 |
 | I7 | Everything is judged at the `as_of` time, using only messages that had arrived by then. | Lets you replay any moment and get the same answer. | 4, 6, 14 |
 | I8 | Only an applied command can be active. "Accepted" isn't enough. | The limit shown as in force is always one the site actually applied (D5). | 6, 22 |
