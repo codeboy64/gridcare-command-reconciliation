@@ -205,7 +205,7 @@ or rejected list (invariant I5).
 | `settings` | Which numbers were used (buffer, slow-down window, "too old" limit), so the result can be checked |
 | `active_command` | What the limit is right now, its status, whether the site is following it, and any replacement waiting to take over (`replacement_pending`, D5). The part to look at first |
 | `controller` | Whether the controller is online, and when it connected or dropped out |
-| `commands` | Each command's status and step-by-step history, with the message behind every step |
+| `commands` | Each command's status and step-by-step history, with the message behind every step. A message that arrived a minute or more late is marked with `arrived_after_seconds` |
 | `readings` | Every meter reading, sorted by when it was taken, with a note on how it was used |
 | `skipped` | Duplicates, with the reason |
 | `rejected` | Messages that failed the check in D9, with the reason |
@@ -260,7 +260,7 @@ The full output is in `examples/sample_output.json`.
 | 20 | Broken file | A missing or invalid file gives a clear error and exit code 1, not a crash |
 | 21 | Lost step | If "picked up" never arrives, the status goes straight from received to accepted |
 | 22 | Lost "applied" | Without "applied", a reading under the target doesn't confirm the command, and it never becomes active |
-| 23 | Meter faster than controller | A reading taken after "applied" still confirms the command, even if it arrives before the "applied" message |
+| 23 | Meter faster than controller | A reading taken after "applied" still confirms the command, even if it arrives before the "applied" message. Late messages that change a status are marked with how late they arrived |
 
 Tests 1–9 use the sample data, 10–15, 18–19 and 21–23 use small made-up inputs,
 16–17 check the whole tool, and 20 checks the command line.

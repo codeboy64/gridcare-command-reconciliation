@@ -32,6 +32,10 @@ from .models import (
     Status,
 )
 
+# A message that arrives this many seconds or more after it happened is late.
+# Late messages that change a status get a note in the history.
+LATE_AFTER_SECONDS = 60
+
 
 def reconcile(scenario: Scenario, settings: Settings = Settings()) -> Result:
     skipped: list[dict] = []   # duplicates, with the reason
@@ -230,9 +234,13 @@ def apply_command_event(event: ControllerEvent, states: dict[str, CommandState],
         })
         return
 
-    # Otherwise the status moves forward.
+    # Otherwise the status moves forward. If the event arrived a minute or
+    # more late, say so, so delays can be spotted.
     state.status = step
-    state.history.append({"at": event.occurred_at, "status": step, "source": event.event_id})
+    entry = {"at": event.occurred_at, "status": step, "source": event.event_id}
+    if arrived_after >= LATE_AFTER_SECONDS:
+        entry["arrived_after_seconds"] = arrived_after
+    state.history.append(entry)
 
     # Applying a replacement retires the command it replaces (D5).
     if step == Status.APPLIED:
@@ -269,12 +277,16 @@ def check_confirmation(reading: Reading, states: dict[str, CommandState],
             continue  # meter reading was taken before the command was applied
         if reading.power_kw <= power_limit(state.command, settings):
             state.status = Status.CONFIRMED
-            state.history.append({
+            entry = {
                 "at": reading.observed_at,
                 "status": Status.CONFIRMED,
                 "source": reading.measurement_id,
                 "note": f"{reading.power_kw:,.0f} kW",
-            })
+            }
+            arrived_after = int((reading.received_at - reading.observed_at).total_seconds())
+            if arrived_after >= LATE_AFTER_SECONDS:
+                entry["arrived_after_seconds"] = arrived_after  # a late reading
+            state.history.append(entry)
             confirmed_by[reading.measurement_id] = state.key
 
 

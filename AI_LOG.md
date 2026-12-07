@@ -161,3 +161,17 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
 - **What I changed:** Added test 23 for exactly that case. Now sorting by
   arrival fails tests 17 and 23.
 - **How I checked:** All 25 tests pass.
+
+## Dec 7: Noting late messages that change something (Claude)
+- **What I found:** Reviewing my slides, I said late arrivals are noted in
+  the history. That was only partly true. Late readings were noted in the
+  readings list, and late messages that changed nothing got
+  `arrived_after_seconds`. But a late message that moved a status forward
+  (a late "applied", or a late reading that confirms) had no note.
+- **What I changed:** Those history entries now get `arrived_after_seconds`
+  too, when the message arrived a minute or more late. Under a minute is
+  normal network delay, so it's left out to avoid noise.
+- **How I checked:** Added checks to test 23 for a late "applied" and a
+  late confirming reading. All 25 tests pass. The sample output is
+  unchanged, since nothing in the sample that changes a status arrives that
+  late. Breaking the two rules on purpose still fails the same tests.

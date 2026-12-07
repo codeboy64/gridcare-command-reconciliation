@@ -108,4 +108,17 @@ def test_23_reading_that_arrives_before_applied_still_confirms():
     for event in data["controller_events"]:
         if event["event_id"] == "e4":
             event["received_at"] = "2026-08-12T14:09:00Z"
-    assert command(run(data), "v1")["status"] == "confirmed"
+    history = command(run(data), "v1")["history"]
+    assert history[-1]["status"] == "confirmed"
+    # The late "applied" still counts, and the history says how late it was.
+    applied = next(e for e in history if e.get("status") == "applied")
+    assert applied["arrived_after_seconds"] == 140
+    # The reading arrived 2 seconds after it was taken: not late, so no note.
+    assert "arrived_after_seconds" not in history[-1]
+
+    # A reading that arrives late but still confirms is noted too.
+    data = small_scenario([("14:07:00", 7900)], as_of="14:10:00")
+    data["telemetry_measurements"][0]["received_at"] = "2026-08-12T14:09:30Z"
+    confirmed = command(run(data), "v1")["history"][-1]
+    assert confirmed["status"] == "confirmed"
+    assert confirmed["arrived_after_seconds"] == 150
