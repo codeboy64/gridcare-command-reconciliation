@@ -9,6 +9,12 @@ Notes on where I used AI, what I kept, what I changed, and how I checked it.
   controller says it's done) and "confirmed" (the meter shows it worked).
   Also the list of tricky cases in the data: duplicates, late messages,
   a replaced command, and a missing event ID.
+- **What I changed:** Claude suggested that the old command (v1) stops
+  being active when the controller *accepts* the new one (v2). I changed
+  it to when the controller *applies* v2. Accepting just means the
+  controller agreed to do it. Applying means it says the new limit is in
+  effect. Switching at "accepted" would show the operator a limit the site
+  isn't running yet.
 - **How I checked:** Went through every record in the sample data by hand
   and made sure my rules handle each one.
 

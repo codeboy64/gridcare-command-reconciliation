@@ -143,6 +143,40 @@ checked by a test (section 10).
 | I8 | Only an applied command can be active. "Accepted" isn't enough. | The limit shown as in force is always one the site actually applied (D5). | 6, 22 |
 | I9 | Compliance never claims more than the data shows. It uses the newest reading by when it was taken, and is `unknown` if that reading is too old or from before "applied." | An operator acts on compliance, so a guess is worse than "unknown" (D4, D6). | 9, 13, 13b |
 
+
+### What the tool can't know
+
+The invariants above are what the tool guarantees. These are its limits:
+
+- **Whether the site follows the limit while the controller is offline.**
+  We assume it keeps the last setting (D8), but the output shows the
+  controller as offline so the operator knows it's an assumption.
+- **What happens between meter readings.** Compliance is based on the
+  latest reading. A spike between two readings won't show up, and after
+  5 minutes with no new reading, compliance becomes `unknown` (D4).
+- **Messages that haven't arrived yet.** Every answer is "as of" a time
+  (I7). A late message can change the answer for a later `as_of`, which is
+  why late arrivals are noted in the history.
+- **Whether controller and meter clocks are right.** Ordering trusts
+  `occurred_at` and `observed_at` (D6). A clock that drifts could put
+  things in the wrong order. Handling drift is in the README under "What I
+  Would Do Next."
+- **Whether the meter itself is accurate.** A reading is taken at face
+  value.
+
+### How an operator should read the result
+
+- `confirmed` + `compliant`: the strongest answer. The controller says it
+  applied the limit, and a recent reading shows the site is under it.
+- `applied` but not `confirmed`: the controller says it's done, but no
+  reading has proven it yet.
+- `ramping_down`: over the target, but still inside the 2 minutes the site
+  gets to slow down (D3). Not a problem yet.
+- `not_compliant`: over the target after the ramp-down window. This is the
+  one to act on.
+- `unknown`: no recent evidence either way. It isn't a violation, but if it
+  lasts, someone should check the meter feed.
+
 ## 8. Reconciliation steps
 
 The order the tool does things in. Every step comes from a decision above.

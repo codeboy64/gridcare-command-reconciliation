@@ -160,7 +160,17 @@ first drafts of the code and tests, and to draft documentation. I made the
 design decisions, reviewed every line, and changed things where I disagreed.
 The full log is in [AI_LOG.md](AI_LOG.md).
 
-Where I pushed back or changed things:
+**One suggestion I changed:** When v2 replaces v1, Claude suggested making
+v2 the active command as soon as the controller *accepts* it. I changed it
+to when the controller *applies* it. "Accepted" only means the controller
+agreed to do it; "applied" means it says the new limit is now in effect. If
+we switched at "accepted", the operator would see a 7,500 kW limit the site
+isn't running yet, and compliance would be judged against the wrong target.
+In the sample, v2 is accepted at 14:15:10 and applied at 14:15:35, so at
+14:15:20 v1 is still the active command and v2 shows as pending. Test 6
+checks this.
+
+Other places I pushed back or changed things:
 
 - Claude suggested warning about the missing event ID. I pushed back: you
   could argue for a special check on almost every field. I went with one
